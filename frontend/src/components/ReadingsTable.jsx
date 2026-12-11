@@ -18,22 +18,20 @@ function ReadingsTable({ rows, onUpdate, loading, canEdit = () => true, mainUnit
     setDrafts((prev) => ({ ...prev, [key(roommateId, field)]: value }));
   };
 
-  const handleBlur = (row, field) => {
+  const handleBlur = async (row, field) => {
     const k = key(row.roommate_id, field);
     const value = drafts[k];
-    if (value === undefined) return;
+    if (value === undefined || loading) return;
+    const numeric = value.trim() === '' ? null : Number(value);
+    if (numeric !== null && (!Number.isFinite(numeric) || numeric < 0)) return;
+    if (numeric !== (row[field] ?? null) &&
+        !(await onUpdate(row.roommate_id, { [field]: numeric }))) return;
     setDrafts((prev) => {
+      if (prev[k] !== value) return prev;
       const next = { ...prev };
       delete next[k];
       return next;
     });
-    if (value.trim() === '') {
-      if (row[field] !== null && row[field] !== undefined) onUpdate(row.roommate_id, { [field]: null });
-      return;
-    }
-    const numeric = parseFloat(value);
-    if (Number.isNaN(numeric) || numeric < 0 || numeric === row[field]) return;
-    onUpdate(row.roommate_id, { [field]: numeric });
   };
 
   const input = (row, field, placeholder) => {
@@ -41,6 +39,7 @@ function ReadingsTable({ rows, onUpdate, loading, canEdit = () => true, mainUnit
     return (
       <input
         type="number"
+        inputMode="decimal"
         step="0.01"
         min="0"
         aria-label={`${row.name} ${field === 'start_reading' ? 'start' : 'current'} reading`}
@@ -48,7 +47,12 @@ function ReadingsTable({ rows, onUpdate, loading, canEdit = () => true, mainUnit
         value={drafts[k] !== undefined ? drafts[k] : row[field] ?? ''}
         disabled={loading}
         onChange={(e) => handleChange(row.roommate_id, field, e.target.value)}
-        onBlur={() => handleBlur(row, field)}
+        onBlur={(e) => {
+          if (!e.currentTarget.validity.badInput) void handleBlur(row, field);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur();
+        }}
         className="w-32 text-right"
       />
     );

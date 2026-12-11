@@ -42,6 +42,7 @@ from .models import (
     MonthDetail,
     MonthOut,
     MonthUpdate,
+    PaymentPage,
     ReadingUpdate,
     RechargeCreate,
     RechargeOut,
@@ -212,19 +213,9 @@ def join_household(payload: HouseholdJoin, claims: Annotated[dict, Depends(curre
 # ---------------------------------------------------------------------------
 # Personal invites (owner invites someone by email to be a roommate)
 # ---------------------------------------------------------------------------
-def _app_url(request: Request) -> Optional[str]:
-    """
-    Public web address of the app for invite links: APP_URL, else the web page
-    the owner is using. The Android app's origin (https://localhost) is not
-    reachable from anyone else's device, so it gives no link.
-    """
-    url = os.environ.get("APP_URL", "").strip().rstrip("/")
-    if url:
-        return url
-    origin = (request.headers.get("origin") or "").rstrip("/")
-    if origin.startswith(("http://", "https://")) and origin != "https://localhost":
-        return origin
-    return None
+def _app_url() -> Optional[str]:
+    """Use the configured public URL for emailed invitations."""
+    return os.environ.get("APP_URL", "").strip().rstrip("/") or None
 
 
 def _invite_out(row: dict, app_url: Optional[str]) -> dict:
@@ -275,7 +266,7 @@ def _send_invite_email(invite: dict) -> Optional[str]:
 
 
 @app.post("/api/roommates/{roommate_id}/invite", response_model=InviteSent)
-def invite_roommate(roommate_id: int, payload: InviteCreate, request: Request, member: CurrentMember):
+def invite_roommate(roommate_id: int, payload: InviteCreate, member: CurrentMember):
     """Owner: invite someone by email to be this roommate (link + code, emailed to them)."""
     if not member.is_owner:
         raise HTTPException(status_code=403, detail="Only the household owner can invite roommates")
@@ -285,14 +276,14 @@ def invite_roommate(roommate_id: int, payload: InviteCreate, request: Request, m
     if roommate["linked"]:
         raise HTTPException(status_code=409, detail=f"{roommate['name']} has already joined")
     invite = db.create_invite(member.hid, roommate_id, payload.email, member.user_id)
-    out = _invite_out(invite, _app_url(request))
+    out = _invite_out(invite, _app_url())
     error = _send_invite_email({**invite, "link": out["link"]})
     return {**out, "email_sent": error is None, "email_error": error}
 
 
 @app.get("/api/invites", response_model=List[InviteOut])
-def list_invites(request: Request, hid: OwnedHouseholdId):
-    app_url = _app_url(request)
+def list_invites(hid: OwnedHouseholdId):
+    app_url = _app_url()
     return [_invite_out(i, app_url) for i in db.list_invites(hid)]
 
 
@@ -407,17 +398,42 @@ def unlink_my_roommate(member: CurrentMember):
     return None
 
 
+def _payment_page(rows: list[dict], limit: int) -> dict:
+    page = rows[:limit]
+    oldest = page[-1] if len(rows) > limit else None
+    return {
+        "rows": [_recharge_out(row) for row in page],
+        "next_cursor": {"date": oldest["date"], "id": oldest["id"]} if oldest else None,
+    }
+
+
 @app.get("/api/me/dashboard", response_model=Dashboard)
-def my_dashboard(member: CurrentMember):
+def my_dashboard(member: CurrentMember, payment_limit: Annotated[int | None, Query(ge=1, le=100)] = None):
     if member.roommate_id is None:
         raise HTTPException(status_code=404, detail="Link your login to a roommate first")
     data = db.HouseholdData(member.hid)
     roommate = next(r for r in data.roommate_rows if r["id"] == member.roommate_id)
+    payments = [r for r in data.recharge_rows if r["roommate_id"] == roommate["id"]]
+    if payment_limit is None:
+        page = {"rows": [_recharge_out(r) for r in payments], "next_cursor": None}
+    else:
+        page = _payment_page(payments[-(payment_limit + 1):][::-1], payment_limit)
     return {
         "roommate": roommate,
         **calc.personal_dashboard(roommate["name"], data),
-        "recharges": [_recharge_out(r) for r in data.recharge_rows if r["roommate_id"] == roommate["id"]],
+        "recharges": page["rows"],
+        "next_payment_cursor": page["next_cursor"],
+        "biggest_payment": max((float(r["amount"]) for r in payments), default=0.0),
     }
+
+
+@app.get("/api/me/recharges", response_model=PaymentPage)
+def my_recharge_page(member: CurrentMember, before_date: date, before_id: int = Query(gt=0),
+                     limit: int = Query(25, ge=1, le=100)):
+    if member.roommate_id is None:
+        raise HTTPException(status_code=404, detail="Link your login to a roommate first")
+    rows = db.roommate_recharge_page(member.hid, member.roommate_id, limit + 1, before_date, before_id)
+    return _payment_page(rows, limit)
 
 
 # ---------------------------------------------------------------------------
@@ -541,6 +557,11 @@ def _require_editable_recharge(member: Member, recharge_id: int) -> None:
 
 @app.get("/api/recharges", response_model=List[RechargeOut])
 def list_recharges(hid: HouseholdId, month: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}$")):
+    if month is not None:
+        try:
+            date.fromisoformat(f"{month}-01")
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Use a valid billing month (YYYY-MM)")
     return [_recharge_out(r) for r in db.list_recharges(hid, month)]
 
 
@@ -598,7 +619,8 @@ def _require_settlement_party(member: Member, from_id: int, to_id: int) -> None:
 def settle_up(hid: HouseholdId):
     """Who pays whom to bring every balance to zero, and what's been recorded."""
     data = db.HouseholdData(hid)
-    return {**calc.settle_up(calc.household_balances(data)), "settlements": data.settlement_rows}
+    balances = calc.household_balances(data)
+    return {**calc.settle_up(balances), "settlements": data.settlement_rows, "balances": balances}
 
 
 @app.post("/api/settlements", response_model=SettlementOut, status_code=201)
@@ -668,9 +690,9 @@ async def voice_payment(
 # Calculation & history
 # ---------------------------------------------------------------------------
 @app.get("/api/calculate/{month}", response_model=MonthCalculation)
-def calculate_month(month: MonthParam, hid: HouseholdId):
+def calculate_month(month: MonthParam, hid: HouseholdId, include_running: bool = True):
     try:
-        return calc.calculate_month(month, db.HouseholdData(hid))
+        return calc.calculate_month(month, db.HouseholdData(hid), include_running=include_running)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
 

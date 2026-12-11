@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import secrets
 import time
+from datetime import date
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from uuid import UUID
@@ -425,7 +426,7 @@ def _mask_email(email: str) -> str:
 
 _INVITE_SELECT = """
     SELECT i.id, i.household_id, i.roommate_id, rm.name AS roommate, i.email, i.code,
-           i.expires_at, i.accepted_at, (i.expires_at <= now()) AS expired,
+           i.expires_at, i.accepted_at, i.accepted_by, (i.expires_at <= now()) AS expired,
            h.name AS household, (rm.user_id IS NOT NULL) AS linked
     FROM invites i
     JOIN roommates rm ON rm.id = i.roommate_id
@@ -468,14 +469,16 @@ def delete_invite(hid: UUID, invite_id: int) -> bool:
     return _execute("DELETE FROM invites WHERE household_id = %s AND id = %s", (hid, invite_id)) > 0
 
 
-def _usable_invite(conn, code: str, lock: bool = False) -> Dict[str, Any]:
+def _usable_invite(conn, code: str, *, accepting_user: Optional[str] = None) -> Dict[str, Any]:
     row = conn.execute(
-        _INVITE_SELECT + " WHERE i.code = %s" + (" FOR UPDATE OF i" if lock else ""),
+        _INVITE_SELECT + " WHERE i.code = %s" + (" FOR UPDATE OF i" if accepting_user else ""),
         (code.strip().upper(),),
     ).fetchone()
     if row is None:
         raise InviteError(404, "This invite link isn't valid. Ask the owner for a new one.")
     if row["accepted_at"] is not None:
+        if accepting_user and str(row["accepted_by"]) == accepting_user:
+            return row  # The first response may have been lost after commit.
         raise InviteError(410, "This invite has already been used.")
     if row["expired"]:
         raise InviteError(410, "This invite has expired. Ask the owner for a new one.")
@@ -493,12 +496,22 @@ def accept_invite(code: str, user_id: str, email: Optional[str]) -> Dict[str, An
     must be the invited one. Returns the household as list_households does.
     """
     with _pool.connection() as conn, conn.transaction():
-        invite = _usable_invite(conn, code, lock=True)
+        invite = _usable_invite(conn, code, accepting_user=user_id)
         if (email or "").strip().lower() != invite["email"]:
             raise InviteError(
                 403, f"This invite is for {_mask_email(invite['email'])}. Sign in with that email to accept it."
             )
         hid = invite["household_id"]
+        if invite["accepted_at"] is not None:
+            household = conn.execute(
+                """SELECT h.id, h.name, h.invite_code, m.role
+                   FROM household_members m JOIN households h ON h.id = m.household_id
+                   WHERE m.household_id = %s AND m.user_id = %s""",
+                (hid, user_id),
+            ).fetchone()
+            if household is None:
+                raise InviteError(410, "This invite has already been used.")
+            return household
         conn.execute(
             "INSERT INTO household_members (household_id, user_id) VALUES (%s, %s) ON CONFLICT DO NOTHING",
             (hid, user_id),
@@ -608,9 +621,21 @@ def list_recharges(hid: UUID, month: Optional[str] = None) -> List[Dict[str, Any
     query = _RECHARGE_SELECT + " WHERE r.household_id = %s"
     params: tuple = (hid,)
     if month is not None:
-        query += " AND to_char(r.date, 'YYYY-MM') = %s"
-        params += (month,)
+        start = date.fromisoformat(f"{month}-01")
+        query += " AND r.date >= %s AND r.date < (%s::date + interval '1 month')"
+        params += (start, start)
     return _fetch(query + " ORDER BY r.date, r.id", params)
+
+
+def roommate_recharge_page(hid: UUID, roommate_id: int, limit: int,
+                          before_date: date, before_id: int) -> List[Dict[str, Any]]:
+    return _fetch(
+        _RECHARGE_SELECT + """
+        WHERE r.household_id = %s AND r.roommate_id = %s AND (r.date, r.id) < (%s, %s)
+        ORDER BY r.date DESC, r.id DESC LIMIT %s
+        """,
+        (hid, roommate_id, before_date, before_id, limit),
+    )
 
 
 def get_recharge(hid: UUID, rid: int) -> Optional[Dict[str, Any]]:

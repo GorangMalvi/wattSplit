@@ -37,6 +37,12 @@ def post(client, body=b"audio", today="2026-10-07", content_type="audio/webm;cod
 
 
 def test_returns_a_draft(client, monkeypatch):
+    class FixedDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 10, 7)
+
+    monkeypatch.setattr(main, "date", FixedDate)
     calls = stub_stt(monkeypatch, "kal DG mein dedh hazaar dale")
     r = post(client)
     assert r.status_code == 200

@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { createSettlement, deleteSettlement, getSettleUp } from '../api';
+import { useState } from 'react';
+import { useHouseholdApi } from '../householdApi';
 import { formatMoney, today } from '../format';
 import ErrorAlert from './ErrorAlert';
 
@@ -7,27 +7,16 @@ import ErrorAlert from './ErrorAlert';
 // recorded paying for is shared equally (see calc.settle_up). "Mark as paid"
 // records the payment, which moves both roommates' balances.
 //
-// refreshKey: changes whenever the balances do (the card reloads then).
 // canRecord(fromId, toId): whether this user may record that payment.
-function SettleUpCard({ refreshKey, canRecord, onChanged }) {
-  const [plan, setPlan] = useState(null);
+function SettleUpCard({ plan, pending, stale, canRecord, onChanged }) {
+  const { createSettlement, deleteSettlement } = useHouseholdApi();
   const [error, setError] = useState(null);
   const [confirming, setConfirming] = useState(null); // transfer key
   const [saving, setSaving] = useState(false);
-
-  const load = () =>
-    getSettleUp()
-      .then((d) => {
-        setPlan(d);
-        setError(null);
-      })
-      .catch((err) => setError(err.message));
-
-  useEffect(() => {
-    load();
-  }, [refreshKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const disabled = saving || pending || stale;
 
   const record = async (t) => {
+    if (disabled) return;
     setSaving(true);
     setError(null);
     try {
@@ -48,16 +37,22 @@ function SettleUpCard({ refreshKey, canRecord, onChanged }) {
   };
 
   const undo = async (id) => {
+    if (disabled) return;
+    setSaving(true);
     setError(null);
     try {
       await deleteSettlement(id);
       await onChanged();
     } catch (err) {
       setError(err.message);
+    } finally {
+      setSaving(false);
     }
   };
 
-  if (!plan) return error ? <ErrorAlert message={error} onRetry={load} /> : null;
+  if (!plan) return pending ? (
+    <div className="card" role="status">Loading settlement plan…</div>
+  ) : null;
 
   const recent = [...plan.settlements].reverse().slice(0, 5);
   const keyOf = (t) => `${t.from_roommate_id}-${t.to_roommate_id}`;
@@ -105,7 +100,7 @@ function SettleUpCard({ refreshKey, canRecord, onChanged }) {
                   (confirming === keyOf(t) ? (
                     <span className="flex items-center gap-2">
                       <span className="text-xs text-slate-500">Paid today?</span>
-                      <button onClick={() => record(t)} disabled={saving} className="btn-primary text-xs">
+                      <button onClick={() => record(t)} disabled={disabled} className="btn-primary min-h-11 text-xs">
                         Yes, record it
                       </button>
                       <button onClick={() => setConfirming(null)} className="btn-secondary text-xs">
@@ -113,7 +108,7 @@ function SettleUpCard({ refreshKey, canRecord, onChanged }) {
                       </button>
                     </span>
                   ) : (
-                    <button onClick={() => setConfirming(keyOf(t))} className="btn-secondary text-xs">
+                    <button onClick={() => setConfirming(keyOf(t))} disabled={disabled} className="btn-secondary min-h-11 text-xs">
                       Mark as paid
                     </button>
                   ))}
@@ -135,7 +130,7 @@ function SettleUpCard({ refreshKey, canRecord, onChanged }) {
                 <span className="flex items-center gap-3">
                   <span className="tabular-nums text-slate-800">{formatMoney(s.amount)}</span>
                   {canRecord(s.from_roommate_id, s.to_roommate_id) && (
-                    <button onClick={() => undo(s.id)} className="btn-secondary px-2 py-1 text-xs">
+                    <button onClick={() => undo(s.id)} disabled={disabled} className="btn-secondary min-h-11 px-2 text-xs">
                       Undo
                     </button>
                   )}

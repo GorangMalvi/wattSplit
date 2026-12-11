@@ -1,6 +1,6 @@
-function MonthSelector({ months, selectedMonth, onChange }) {
-  const sorted = [...months].sort((a, b) => (a.month > b.month ? -1 : 1));
+import { formatMonth } from '../format';
 
+function MonthSelector({ months, selectedMonth, onChange }) {
   return (
     <div className="flex items-center gap-3">
       <label htmlFor="month-select" className="text-sm font-medium text-slate-600">
@@ -10,14 +10,14 @@ function MonthSelector({ months, selectedMonth, onChange }) {
         id="month-select"
         value={selectedMonth || ''}
         onChange={(e) => onChange(e.target.value)}
-        className="min-w-[10rem]"
+        className="min-h-11 min-w-[8rem]"
       >
         <option value="" disabled>
           Select a month
         </option>
-        {sorted.map((m) => (
+        {months.map((m) => (
           <option key={m.month} value={m.month}>
-            {m.month}
+            {formatMonth(m.month)}
           </option>
         ))}
       </select>

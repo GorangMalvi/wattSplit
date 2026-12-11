@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { uploadMeterReport } from '../api';
+import { useHouseholdApi } from '../householdApi';
 import { formatMoney, formatMonth, formatNumber } from '../format';
 import ErrorAlert from './ErrorAlert';
 
 // Owner: upload the meter provider's Monthly Consumption Report, preview the
 // months it contains, then import them (main meter readings + amount deducted).
 function MeterReportImport({ onImported, onCancel }) {
+  const { uploadMeterReport } = useHouseholdApi();
   const [file, setFile] = useState(null);
   const [preview, setPreview] = useState(null);
   const [busy, setBusy] = useState(false);
