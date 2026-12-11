@@ -5,11 +5,13 @@ import BalanceCard from './BalanceCard';
 import ErrorAlert from './ErrorAlert';
 import LoadingSpinner from './LoadingSpinner';
 import MeterBadge, { METERS } from './MeterBadge';
+import MeterReplacement from './MeterReplacement';
+import SettleUpCard from './SettleUpCard';
 import SummaryCard from './SummaryCard';
 import VoicePaymentButton, { canRecord } from './VoicePaymentButton';
 
 // First visit: "which roommate are you?"
-function LinkRoommateCard({ roommates, onLinked }) {
+function LinkRoommateCard({ roommates, isOwner = false, onLinked }) {
   const { linkMyRoommate } = useHouseholdApi();
   const [name, setName] = useState('');
   const [saving, setSaving] = useState(false);
@@ -35,7 +37,13 @@ function LinkRoommateCard({ roommates, onLinked }) {
         reading and payments.
       </p>
       {error && <ErrorAlert message={error} />}
-      {available.length > 0 && (
+      {!isOwner && available.length > 0 && (
+        <p className="mb-5 rounded-md border border-indigo-100 bg-indigo-50 px-3 py-2 text-sm text-indigo-900">
+          Already listed ({available.map((r) => r.name).join(', ')})? Ask the household owner to invite you by
+          email, then open the link. Only add yourself below if your name isn&apos;t there.
+        </p>
+      )}
+      {isOwner && available.length > 0 && (
         <div className="mb-5 flex flex-wrap gap-2">
           {available.map((r) => (
             <button
@@ -97,6 +105,7 @@ function ReadingForm({ months, month, onMonthChange: setMonth, roommateId, onSav
   const selected = options.find((m) => m.month === month);
   const [value, setValue] = useState('');
   const [startValue, setStartValue] = useState('');
+  const [newMeter, setNewMeter] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const [savedMessage, setSavedMessage] = useState('');
@@ -106,6 +115,7 @@ function ReadingForm({ months, month, onMonthChange: setMonth, roommateId, onSav
   useEffect(() => {
     setValue(stored);
     setStartValue(storedStart);
+    setNewMeter(false);
     setError(null);
   }, [month, stored, storedStart]);
 
@@ -120,8 +130,18 @@ function ReadingForm({ months, month, onMonthChange: setMonth, roommateId, onSav
   const askStart = Boolean(selected?.previous_editable);
   const reading = parseReading(value);
   const startReading = askStart ? parseReading(startValue) : null;
-  const previous = askStart ? startReading : selected?.previous_reading;
-  const units = reading === null ? null : previous == null ? reading : reading - previous;
+  const fallback = selected?.fallback_reading ?? null; // last known reading, used without a start
+  const previous = askStart ? (startReading ?? fallback) : selected?.previous_reading;
+  const oldFinal = selected?.old_meter_final ?? null; // replaced this month: reading is on the new meter
+  const replaced = oldFinal !== null;
+  const tooLow =
+    reading !== null && previous != null && reading < (replaced ? selected.start_reading : previous);
+  const units =
+    reading === null || previous == null
+      ? null
+      : replaced
+        ? oldFinal - previous + reading - selected.start_reading
+        : reading - previous;
 
   // Only what changed: the month-end reading and/or the start reading (blank clears it).
   const changes = {};
@@ -130,7 +150,10 @@ function ReadingForm({ months, month, onMonthChange: setMonth, roommateId, onSav
     if (startReading !== null && startReading !== selected?.start_reading) changes.start_reading = startReading;
     if (startValue === '' && selected?.start_reading != null) changes.start_reading = null;
   }
-  const canSave = Object.keys(changes).length > 0;
+  const startMissing = changes.current_reading !== undefined && previous == null;
+  const startIsZero = changes.start_reading === 0;
+  if (startIsZero && newMeter) changes.new_meter = true;
+  const canSave = Object.keys(changes).length > 0 && !startMissing && (!startIsZero || newMeter);
 
   const save = async (e) => {
     e.preventDefault();
@@ -149,90 +172,138 @@ function ReadingForm({ months, month, onMonthChange: setMonth, roommateId, onSav
     }
   };
 
+  const saveReplacement = async (fields) => {
+    setSaving(true);
+    setError(null);
+    setSavedMessage('');
+    try {
+      await updateReading(month, roommateId, fields);
+      setSavedMessage(`Reading saved for ${formatMonth(month)}`);
+      onSaved();
+      return true;
+    } catch (err) {
+      setError(err.message);
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // The replacement form sits outside this one: Enter in it mustn't submit the reading.
   return (
-    <form onSubmit={save} className="space-y-3">
-      {error && <ErrorAlert message={error} />}
-      <div className={`grid grid-cols-1 gap-3 ${askStart ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
-        <div className="flex flex-col gap-1">
-          <label htmlFor="reading-month" className="text-xs font-medium text-slate-500">
-            Month
-          </label>
-          <select id="reading-month" value={month} onChange={(e) => setMonth(e.target.value)}>
-            {options.map((m) => (
-              <option key={m.month} value={m.month}>
-                {formatMonth(m.month)}
-                {m.current_reading === null ? ' (reading due)' : ''}
-              </option>
-            ))}
-          </select>
-        </div>
-        {askStart && (
+    <div className="space-y-3">
+      <form onSubmit={save} className="space-y-3">
+        {error && <ErrorAlert message={error} />}
+        <div className={`grid grid-cols-1 gap-3 ${askStart ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
           <div className="flex flex-col gap-1">
-            <label htmlFor="reading-start" className="text-xs font-medium text-slate-500">
-              Start reading
+            <label htmlFor="reading-month" className="text-xs font-medium text-slate-500">
+              Month
+            </label>
+            <select id="reading-month" value={month} onChange={(e) => setMonth(e.target.value)}>
+              {options.map((m) => (
+                <option key={m.month} value={m.month}>
+                  {formatMonth(m.month)}
+                  {m.current_reading === null ? ' (reading due)' : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+          {askStart && (
+            <div className="flex flex-col gap-1">
+              <label htmlFor="reading-start" className="text-xs font-medium text-slate-500">
+                Start reading
+              </label>
+              <input
+                id="reading-start"
+                type="number"
+                inputMode="decimal"
+                step="0.01"
+                min="0"
+                placeholder="Meter at month start"
+                value={startValue}
+                onChange={(e) => setStartValue(e.target.value)}
+              />
+            </div>
+          )}
+          <div className="flex flex-col gap-1">
+            <label htmlFor="reading-value" className="text-xs font-medium text-slate-500">
+              {replaced ? 'New meter reading' : askStart ? 'End reading' : 'Meter reading'}
             </label>
             <input
-              id="reading-start"
+              id="reading-value"
               type="number"
               inputMode="decimal"
               step="0.01"
               min="0"
-              placeholder="Meter at month start"
-              value={startValue}
-              onChange={(e) => setStartValue(e.target.value)}
+              placeholder="e.g. 1234.5"
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
             />
           </div>
-        )}
-        <div className="flex flex-col gap-1">
-          <label htmlFor="reading-value" className="text-xs font-medium text-slate-500">
-            {askStart ? 'End reading' : 'Meter reading'}
-          </label>
-          <input
-            id="reading-value"
-            type="number"
-            inputMode="decimal"
-            step="0.01"
-            min="0"
-            placeholder="e.g. 1234.5"
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-          />
         </div>
-      </div>
-      <p className="text-sm text-slate-500">
-        {askStart ? (
-          previous == null ? (
-            <>No reading last month: enter your meter at the start of this month.</>
+        <p className="text-sm text-slate-500">
+          {askStart ? (
+            previous == null ? (
+              <>No reading last month: enter your meter at the start of this month.</>
+            ) : startReading === null ? (
+              <>
+                No reading last month, so counting from your last known reading:{' '}
+                <span className="font-medium">{formatNumber(previous)}</span>
+              </>
+            ) : (
+              <>
+                Start of month: <span className="font-medium">{formatNumber(previous)}</span>
+              </>
+            )
           ) : (
             <>
-              Start of month: <span className="font-medium">{formatNumber(previous)}</span>
+              Last reading: <span className="font-medium">{formatNumber(previous)}</span>
             </>
-          )
-        ) : (
-          <>
-            Last reading: <span className="font-medium">{formatNumber(previous)}</span>
-          </>
-        )}
-        {units !== null && (previous != null || !askStart) && (
-          <>
-            {' '}
-            · Units this month:{' '}
-            <span className={`font-medium ${units < 0 ? 'text-rose-600' : 'text-slate-800'}`}>
-              {formatNumber(units)}
-            </span>
-          </>
-        )}
-      </p>
-      {units !== null && units < 0 && (
-        <p className="text-sm text-rose-600">
-          This is lower than the start of the month. Check the meter before saving.
+          )}
+          {units !== null && (previous != null || !askStart) && (
+            <>
+              {' '}
+              · Units this month:{' '}
+              <span className={`font-medium ${tooLow ? 'text-rose-600' : 'text-slate-800'}`}>
+                {formatNumber(units)}
+              </span>
+            </>
+          )}
         </p>
-      )}
-      <button type="submit" disabled={saving || !canSave} className="btn-primary">
-        {saving ? 'Saving…' : selected?.current_reading === null ? 'Submit reading' : 'Update reading'}
-      </button>
-      <p role="status" className="min-h-5 text-sm text-emerald-700">{savedMessage}</p>
-    </form>
+        {startMissing && (
+          <p className="text-sm text-amber-700">
+            Enter the start reading too: what your meter showed at the start of the month, or when you moved in.
+          </p>
+        )}
+        {startIsZero && (
+          <label className="flex items-center gap-2 text-sm text-amber-700">
+            <input type="checkbox" checked={newMeter} onChange={(e) => setNewMeter(e.target.checked)} />
+            This is a brand-new meter that starts at 0
+          </label>
+        )}
+        {tooLow && (
+          <p className="text-sm text-rose-600">
+            This is lower than the start of the month. Check the meter before saving.
+            {!replaced && ' If it was changed, use “Meter replaced?” below.'}
+          </p>
+        )}
+        <button type="submit" disabled={saving || !canSave} className="btn-primary">
+          {saving ? 'Saving…' : selected?.current_reading === null ? 'Submit reading' : 'Update reading'}
+        </button>
+        <p role="status" className="min-h-5 text-sm text-emerald-700">{savedMessage}</p>
+      </form>
+      <MeterReplacement
+        key={month}
+        name="Your"
+        previous={previous}
+        current={selected?.current_reading ?? null}
+        start={selected?.start_reading ?? null}
+        oldFinal={oldFinal}
+        typedEnd={reading}
+        disabled={saving}
+        onSave={saveReplacement}
+      />
+    </div>
   );
 }
 
@@ -413,7 +484,10 @@ function UsageChart({ months }) {
 
 // active: the tab is showing. Each time it's shown again the data refreshes in
 // the background (the Household tab may have changed it) without a spinner.
-function MyDashboard({ active = true, onLinkChange, voiceEnabled = false }) {
+function MyDashboard({
+  active = true, isOwner = false, onLinkChange, voiceEnabled = false,
+  settlementPlan, settlementPending, settlementStale, onBalancesChanged,
+}) {
   const { deleteReading, deleteRecharge, getMyDashboard, getMyPayments, unlinkMyRoommate } = useHouseholdApi();
   const [dash, setDash] = useState(null);
   const [error, setError] = useState(null);
@@ -482,6 +556,8 @@ function MyDashboard({ active = true, onLinkChange, voiceEnabled = false }) {
     }
   };
 
+  const refreshAfterChange = () => Promise.all([load(), onBalancesChanged()]);
+
   const removePayment = async (id) => {
     if (deleting) return;
     setDeleting(true);
@@ -490,7 +566,7 @@ function MyDashboard({ active = true, onLinkChange, voiceEnabled = false }) {
       await deleteRecharge(id);
       setConfirmDelete(null);
       setPaymentHistory((prev) => ({ ...prev, rows: prev.rows.filter((row) => row.id !== id) }));
-      await load();
+      await refreshAfterChange();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -512,7 +588,7 @@ function MyDashboard({ active = true, onLinkChange, voiceEnabled = false }) {
     try {
       await deleteReading(month, dash.roommate.id);
       setConfirmDeleteReading(null);
-      await load();
+      await refreshAfterChange();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -589,7 +665,10 @@ function MyDashboard({ active = true, onLinkChange, voiceEnabled = false }) {
         </div>
         {confirmUnlink ? (
           <div className="flex items-center gap-2 text-sm">
-            <span className="text-slate-600">Unlink your login from {roommate.name}?</span>
+            <span className="text-slate-600">
+              Unlink your login from {roommate.name}?
+              {!isOwner && " You'll need the owner's invite to link again."}
+            </span>
             <button onClick={unlink} disabled={unlinking} className="btn-danger">
               Unlink
             </button>
@@ -637,6 +716,16 @@ function MyDashboard({ active = true, onLinkChange, voiceEnabled = false }) {
           subtext={`Billed so far: ${formatMoney(dash.total_bill_cumulative)}`}
         />
       </div>
+
+      <SettleUpCard
+        personal
+        myId={roommate.id}
+        plan={settlementPlan}
+        pending={settlementPending}
+        stale={settlementStale}
+        onRefresh={onBalancesChanged}
+        onChanged={refreshAfterChange}
+      />
 
       <div className="card">
         <h3 className="mb-1 text-lg font-semibold text-slate-900">By meter</h3>
@@ -691,14 +780,14 @@ function MyDashboard({ active = true, onLinkChange, voiceEnabled = false }) {
             month={formMonth}
             onMonthChange={setReadingMonth}
             roommateId={roommate.id}
-            onSaved={load}
+            onSaved={refreshAfterChange}
           />
         </div>
         <div className="card">
           <h3 id="add-payment" tabIndex={-1} className="mb-4 scroll-mt-4 text-lg font-semibold text-slate-900">Add a payment</h3>
           <PaymentForm
             roommateId={roommate.id}
-            onSaved={load}
+            onSaved={refreshAfterChange}
             voiceEnabled={voiceEnabled && active}
             biggestPayment={dash.biggest_payment}
           />

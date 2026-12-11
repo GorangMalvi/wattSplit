@@ -8,6 +8,7 @@ import MeterBalanceFields from './components/MeterBalanceFields';
 import RoommatesTable from './components/RoommatesTable';
 import SettleUpCard from './components/SettleUpCard';
 import SummaryCard from './components/SummaryCard';
+import TotalsTable from './components/TotalsTable';
 import ReadingsTable from './components/ReadingsTable';
 import RechargesTable from './components/RechargesTable';
 import BillSplitTable from './components/BillSplitTable';
@@ -20,10 +21,9 @@ import MyDashboard, { LinkRoommateCard } from './components/MyDashboard';
 function isActiveIn(roommate, month) {
   const join = roommate.join_date || '';
   const leave = roommate.leave_date || '';
-  if (!roommate.is_active) return Boolean(leave) && month <= leave;
   if (join && month < join) return false;
   if (leave && month > leave) return false;
-  return true;
+  return roommate.is_active || Boolean(leave);
 }
 
 // Last tab the user had open, so a page refresh returns to it.
@@ -125,9 +125,9 @@ const EMPTY_ROWS = [];
 function HouseholdDashboard({ household, onHouseholdDeleted }) {
   const {
     getMonths, getMonth, createMonth, updateMonth, getRoommates, createRoommate,
-    updateRoommate, getCalculate, getSettleUp, getRecharges, createRecharge,
+    updateRoommate, getCalculate, getSettleUp, getHistory, getRecharges, createRecharge,
     updateRecharge, deleteMonth, deleteRecharge, updateReading, downloadExport,
-    getMe, unlinkRoommate, getInvites, inviteRoommate, revokeInvite,
+    getMe, unlinkRoommate, getInvites, inviteRoommate, revokeInvite, makeOwner,
   } = useHouseholdApi();
   const [months, setMonths] = useState([]);
   const [roommates, setRoommates] = useState([]);
@@ -138,7 +138,7 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
   const [recharges, setRecharges] = useState([]);
   const [plan, setPlan] = useState(null);
   const [balanceLoading, setBalanceLoading] = useState(false);
-  const history = plan?.balances ?? EMPTY_ROWS;
+  const [history, setHistory] = useState(EMPTY_ROWS);
   const [monthsLoaded, setMonthsLoaded] = useState(false);
   const [monthPending, setMonthPending] = useState(false);
   const [loadErrors, setLoadErrors] = useState({});
@@ -153,15 +153,18 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
   const [saveStatus, setSaveStatus] = useState(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
+  const [readingError, setReadingError] = useState(null); // shown by the readings, far below the top alert
   const [showNewMonth, setShowNewMonth] = useState(false);
   const [showImport, setShowImport] = useState(false);
   // Signed-in user's role and linked roommate; 'mine' = personal dashboard.
   const [me, setMe] = useState(null);
   const [invites, setInvites] = useState([]); // owner: pending roommate invites
   const [view, setView] = useState(readStoredView);
+  const currentView = useRef(view);
 
   const isOwner = me?.role === 'owner';
   const myRoommateId = me?.roommate?.id;
+  const showSettlementPlan = view === 'household' || Boolean(myRoommateId);
   const canEdit = (roommateId) => isOwner || roommateId === myRoommateId;
 
   const selectedMonthDetails = useMemo(
@@ -196,6 +199,7 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
     setMonthPending(false);
     setLoadError('month', null);
     setSaveStatus(null);
+    setReadingError(null);
     setConfirmDeleteMonth(false);
     setSelectedMonth(month);
   };
@@ -246,11 +250,16 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
 
   const loadBalances = async () => {
     const version = ++balanceVersion.current;
+    const includeBalances = currentView.current === 'household';
     setBalanceLoading(true);
     setLoadError('balances', null);
     try {
-      const result = await getSettleUp();
-      if (version === balanceVersion.current) setPlan(result);
+      const result = await getSettleUp(includeBalances);
+      // An older backend may serve the settlement plan without the combined totals.
+      const totals = includeBalances ? result.balances ?? await getHistory() : null;
+      if (version !== balanceVersion.current) return;
+      setPlan(result);
+      if (totals) setHistory(totals);
     } catch (err) {
       if (version === balanceVersion.current) setLoadError('balances', err, loadBalances);
     } finally {
@@ -281,9 +290,16 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
     if (view !== 'household') return;
     let current = true;
     if (!monthsLoaded) void loadMonthList(undefined, () => current);
-    void loadBalances();
     return () => { current = false; };
   }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!showSettlementPlan) return;
+    void loadBalances();
+    // A roommate may answer a settlement while this app is in the background.
+    window.addEventListener('focus', loadBalances);
+    return () => window.removeEventListener('focus', loadBalances);
+  }, [view, showSettlementPlan]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (view !== 'household' || !isOwner) return;
@@ -304,6 +320,7 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
   ]);
 
   const switchView = (next) => {
+    currentView.current = next;
     setView(next);
     storeView(next);
   };
@@ -343,13 +360,18 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
     setSaving(true);
     setError(null);
     setSaveStatus(null);
+    if (area === 'reading') setReadingError(null);
     try {
       await write();
       if (currentMonth.current === month) setSaveStatus({ area, message: confirmation });
       void refreshBilling();
       return true;
     } catch (err) {
-      setError(err.message);
+      if (area === 'reading') {
+        if (currentMonth.current === month) setReadingError(err.message);
+      } else {
+        setError(err.message);
+      }
       return false;
     } finally {
       mutationPending.current = false;
@@ -504,6 +526,19 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
     }
   };
 
+  // Owner: hand the household over. Afterwards this login is a member.
+  const handleMakeOwner = async (roommateId) => {
+    setSaving(true);
+    try {
+      await makeOwner(roommateId);
+      setMe(await getMe());
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleRevokeInvite = async (inviteId) => {
     try {
       await revokeInvite(inviteId);
@@ -571,27 +606,40 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
     const splitById = Object.fromEntries(splitRows.map((r) => [r.roommate_id, r]));
     const readingById = Object.fromEntries((monthData?.readings || []).map((r) => [r.roommate_id, r]));
     // Last month's month-end reading is this month's start; without one the
-    // start reading entered for this month is used (same rule as the backend).
+    // start reading entered for this month is used, else the last known reading
+    // (same rule as calc.reading_starts on the backend).
     const carriedById = Object.fromEntries(
       (monthData?.previous_readings || []).map((r) => [r.roommate_id, r.current_reading])
+    );
+    const fallbackById = Object.fromEntries(
+      (monthData?.fallback_readings || []).map((r) => [r.roommate_id, r.current_reading])
     );
     return roommates
       .filter((rm) => readingById[rm.id] !== undefined || isActiveIn(rm, selectedMonth))
       .map((rm) => {
         const carried = carriedById[rm.id];
         const start = readingById[rm.id]?.start_reading ?? null;
-        const previous = carried ?? start;
+        const fallback = fallbackById[rm.id] ?? null;
+        // Replaced meter: the start reading is the new one's, the month still counts from the old one's.
+        const oldFinal = readingById[rm.id]?.old_meter_final ?? null;
+        const previous = carried ?? (oldFinal === null ? start : null) ?? fallback;
         const current = readingById[rm.id]?.current_reading ?? null;
         return {
           roommate_id: rm.id,
           name: rm.name,
           previous_reading: previous,
-          previous_editable: carried === undefined,
+          previous_editable: carried === undefined && oldFinal === null,
+          old_meter_final: oldFinal,
           start_reading: start,
+          fallback_reading: fallback,
           current_reading: current,
           sub_units:
             splitById[rm.id]?.sub_units ??
-            (current !== null && previous !== null ? current - previous : null),
+            (current !== null && previous !== null
+              ? oldFinal !== null
+                ? oldFinal - previous + current - start
+                : current - previous
+              : null),
         };
       });
   }, [roommates, monthData, splitRows, selectedMonth]);
@@ -675,7 +723,7 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
 
         {error && <ErrorAlert message={error} />}
         {Object.entries(loadErrors).map(([key, failure]) => failure &&
-          (key === 'startup' || view === 'household') && (
+          (key === 'startup' || view === 'household' || key === 'balances') && (
             <ErrorAlert key={key} message={failure.message} onRetry={failure.retry} />
           )
         )}
@@ -686,7 +734,9 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
               Delete <span className="font-semibold">{formatMonth(selectedMonth)}</span> and its meter readings?
               Payments stay (they belong to their dates).
               {months.some((m) => m.month > selectedMonth) &&
-                ' The month after it will then start from the readings of the month before it.'}
+                (months.some((m) => m.month < selectedMonth)
+                  ? ' The month after it will then start from the readings of the month before it.'
+                  : ' The month after it keeps counting from the readings it starts from now.')}
             </span>
             <span className="flex gap-2">
               <button onClick={handleDeleteMonth} disabled={deletingMonth || saving} className="btn-danger">
@@ -705,6 +755,12 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
             <MyDashboard
               key={me.roommate.id}
               active={view === 'mine'}
+              isOwner={isOwner}
+              settlementPlan={plan}
+              settlementPending={balanceLoading}
+              settlementStale={Boolean(loadErrors.balances)}
+              onBalancesChanged={loadBalances}
+              roommates={roommates}
               onLinkChange={handleLinkChange}
               voiceEnabled={Boolean(me.voice_enabled)}
             />
@@ -715,7 +771,7 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
           !me ? (
             !loadErrors.startup && <LoadingSpinner />
           ) : me.roommate ? null : (
-            <LinkRoommateCard roommates={roommates} onLinked={handleLinkChange} />
+            <LinkRoommateCard roommates={roommates} isOwner={isOwner} onLinked={handleLinkChange} />
           )
         ) : (
           <>
@@ -753,6 +809,8 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
                   invites={invites}
                   onInvite={isOwner ? handleInvite : undefined}
                   onRevokeInvite={handleRevokeInvite}
+                  onMakeOwner={isOwner ? handleMakeOwner : undefined}
+                  myRoommateId={myRoommateId}
                   readOnly={!isOwner}
                   loading={saving}
                 />
@@ -921,6 +979,7 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
                     {/* Readings */}
                     <div className="card">
                       <h2 className="mb-4 text-lg font-semibold text-slate-900">Meter Readings</h2>
+                      {readingError && <ErrorAlert message={readingError} />}
                       <ReadingsTable
                         key={selectedMonth}
                         rows={readingRows}
@@ -969,9 +1028,20 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
                     invites={invites}
                     onInvite={isOwner ? handleInvite : undefined}
                     onRevokeInvite={handleRevokeInvite}
+                    onMakeOwner={isOwner ? handleMakeOwner : undefined}
+                    myRoommateId={myRoommateId}
                     readOnly={!isOwner}
                     loading={saving}
                   />
+                </div>
+
+                {/* Everything so far, per roommate */}
+                <div className="card">
+                  <h2 className="mb-1 text-lg font-semibold text-slate-900">Totals to date</h2>
+                  <p className="mb-4 text-sm text-slate-500">
+                    What each roommate has recharged, the units they used and what&apos;s left, across all months.
+                  </p>
+                  <TotalsTable balances={history} months={months} />
                 </div>
 
                 {/* Balances */}
@@ -1022,7 +1092,9 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
                   plan={plan}
                   pending={balanceLoading || saving || deletingMonth}
                   stale={Boolean(loadErrors.balances)}
-                  canRecord={(fromId, toId) => isOwner || [fromId, toId].includes(myRoommateId)}
+                  myId={myRoommateId}
+                  isOwner={isOwner}
+                  onRefresh={loadBalances}
                   onChanged={loadBalances}
                 />
               </>

@@ -76,6 +76,10 @@ function createHouseholdApi(householdId, userId) {
   // Owner only: detach the login linked to a roommate
   const unlinkRoommate = (id) => api.delete(`/roommates/${id}/link`);
 
+  // Owner: hand the household over to a linked member.
+  const makeOwner = (roommateId) =>
+    api.post('/household/owner', { roommate_id: roommateId }).then((res) => res.data);
+
   // The signed-in user: role, linked roommate, personal dashboard
   const getMe = () => api.get('/me').then((res) => res.data);
 
@@ -116,21 +120,25 @@ function createHouseholdApi(householdId, userId) {
       })
       .then((res) => res.data);
 
-  // Settling up: who pays whom so every balance reaches zero ({ transfers,
-  // unpaid_total, unpaid_each, settlements }), and recording those payments.
-  const getSettleUp = () => api.get('/settle-up').then((res) => res.data);
+  // Send, verify, or undo a payment according to the server's allowed actions.
+  const getSettleUp = (includeBalances) =>
+    api.get('/settle-up', { params: { include_balances: includeBalances } }).then((res) => res.data);
+
+  const getHistory = () => api.get('/history').then((res) => res.data);
 
   const createSettlement = (payload) =>
     api.post('/settlements', payload).then((res) => res.data);
 
-  const deleteSettlement = (id) => api.delete(`/settlements/${id}`);
+  const respondSettlement = (id, action, reason) =>
+    api.post(`/settlements/${id}/${action}`, { reason }).then((res) => res.data);
 
   // Calculated split + balances for a month
   const getCalculate = (month, signal) =>
     api.get(`/calculate/${month}`, { params: { include_running: false }, signal }).then((res) => res.data);
 
   // Readings
-  // fields: { current_reading, start_reading } (either or both; null clears).
+  // A replacement includes old_meter_final, and new_meter confirms a zero start.
+  // Either reading may be supplied on its own. Null clears that field.
   // A plain number means the month-end reading.
   const updateReading = (month, roommateId, fields) =>
     api
@@ -185,6 +193,7 @@ function createHouseholdApi(householdId, userId) {
     getInvites,
     revokeInvite,
     unlinkRoommate,
+    makeOwner,
     getMe,
     linkMyRoommate,
     unlinkMyRoommate,
@@ -193,8 +202,9 @@ function createHouseholdApi(householdId, userId) {
     uploadMeterReport,
     voicePayment,
     getSettleUp,
+    getHistory,
     createSettlement,
-    deleteSettlement,
+    respondSettlement,
     getCalculate,
     updateReading,
     deleteReading,

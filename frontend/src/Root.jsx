@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { acceptInvite, getHouseholds, lookupInvite } from './api';
+import AccountPage from './components/AccountPage';
 import AuthScreen from './components/AuthScreen';
 import ErrorAlert from './components/ErrorAlert';
 import HouseholdSetup from './components/HouseholdSetup';
@@ -59,6 +60,27 @@ function clearInviteCode() {
   }
 }
 
+// ?household=ID from a settle-up email: open that household on My dashboard.
+// The link only opens the app; it never confirms anything.
+function takeHouseholdLink() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get('household');
+    if (!id) return;
+    params.delete('household');
+    const query = params.toString();
+    window.history.replaceState(
+      null,
+      '',
+      window.location.pathname + (query ? `?${query}` : '') + window.location.hash
+    );
+    storeHousehold(id);
+    localStorage.setItem('wattsplit.view', 'mine');
+  } catch {
+    // Storage unavailable: the app opens on its first household.
+  }
+}
+
 function CenteredMessage({ children }) {
   return <div className="flex min-h-screen items-center justify-center p-4">{children}</div>;
 }
@@ -92,10 +114,12 @@ function Root() {
   const [households, setHouseholds] = useState(null);
   const [activeId, setActiveId] = useState(null);
   const [addingHousehold, setAddingHousehold] = useState(false);
+  const [showAccount, setShowAccount] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState(null);
   // Invite link: its code, who it's for (shown before sign-in), and the outcome.
   const [inviteCode, setInviteCode] = useState(takeInviteCode);
+  useState(takeHouseholdLink); // once, before households load
   const [invite, setInvite] = useState(null);
   const [notice, setNotice] = useState(null);
   const [lookupAttempt, setLookupAttempt] = useState(0);
@@ -143,6 +167,7 @@ function Root() {
         setLoadedUser(null);
         setError(null);
         setAddingHousehold(false);
+        setShowAccount(false);
       }
     });
     return () => data.subscription.unsubscribe();
@@ -254,6 +279,19 @@ function Root() {
 
   if (households === null || loadedUser !== userId) return <LoadingSpinner />;
 
+  if (showAccount) {
+    return (
+      <AccountPage
+        onBack={() => setShowAccount(false)}
+        onDeleted={() => {
+          setShowAccount(false);
+          setNotice({ tone: 'success', text: 'Your account has been deleted.' });
+          signOut();
+        }}
+      />
+    );
+  }
+
   const active = households.find((h) => h.id === activeId);
 
   if (!active || addingHousehold) {
@@ -264,6 +302,7 @@ function Root() {
           onDone={handleHouseholdReady}
           onCancel={active ? () => setAddingHousehold(false) : null}
           onSignOut={signOut}
+          onAccount={() => setShowAccount(true)}
         />
       </>
     );
@@ -302,6 +341,9 @@ function Root() {
           </div>
           <div className="flex items-center gap-3">
             <span className="text-sm text-slate-500">{session.user.email}</span>
+            <button onClick={() => setShowAccount(true)} className="btn-secondary">
+              Account
+            </button>
             <button onClick={signOut} className="btn-secondary">
               Sign out
             </button>

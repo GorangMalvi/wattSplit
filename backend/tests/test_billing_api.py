@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from app import db, main
 from .test_calc import MAY, MAY_READINGS, household
+from .test_settlements import settlement
 
 
 HOUSEHOLD_ID = UUID("00000000-0000-0000-0000-000000000001")
@@ -16,7 +17,8 @@ def billing_client(monkeypatch):
     member = main.Member(hid=HOUSEHOLD_ID, user_id="test-user", role="owner", roommate_id=1)
     monkeypatch.setitem(main.app.dependency_overrides, main.current_member, lambda: member)
     data = household(MAY, MAY_READINGS)
-    data.settlement_rows = []
+    data.settlement_rows = [settlement(notes="", emailed=False, payer_user_id=member.user_id)]
+    data.logins = {(1, member.user_id), (2, "user-b")}
     monkeypatch.setattr(db, "HouseholdData", lambda hid: data)
     return TestClient(main.app), data
 
@@ -36,6 +38,11 @@ def test_settlement_plan_includes_history(billing_client):
     balances = client.get("/api/history").json()
     assert balances
     assert response.json()["balances"] == balances
+    pending = response.json()["settlements"][0]
+    assert pending["status"] == "verifying"
+    assert pending["actions"] == ["cancel"]
+    plan_only = client.get("/api/settle-up", params={"include_balances": "false"}).json()
+    assert plan_only == {**response.json(), "balances": []}
 
 
 def test_personal_payments_paginate_same_date_without_exposing_household_rows(billing_client, monkeypatch):
