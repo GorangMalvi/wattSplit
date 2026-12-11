@@ -1,29 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import {
-  getMonths,
-  getMonth,
-  createMonth,
-  updateMonth,
-  getRoommates,
-  createRoommate,
-  updateRoommate,
-  getCalculate,
-  getHistory,
-  getRecharges,
-  createRecharge,
-  updateRecharge,
-  deleteHousehold,
-  deleteMonth,
-  deleteRecharge,
-  updateReading,
-  downloadExport,
-  getMe,
-  unlinkRoommate,
-  getInvites,
-  inviteRoommate,
-  makeOwner,
-  revokeInvite,
-} from './api';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { HouseholdApiProvider, useHouseholdApi } from './householdApi';
 import { formatMoney, formatMonth, formatNumber, meterBill } from './format';
 import MonthSelector from './components/MonthSelector';
 import NewMonthForm from './components/NewMonthForm';
@@ -71,6 +47,7 @@ function storeView(view) {
 
 // Owner only: delete the whole household, after typing its name.
 function DeleteHouseholdCard({ household, onDeleted }) {
+  const { deleteHousehold } = useHouseholdApi();
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -121,15 +98,59 @@ function DeleteHouseholdCard({ household, onDeleted }) {
 
 // household: the active household ({ id, name, … }); onHouseholdDeleted: after
 // the owner deletes it (Root then switches to another one).
-function App({ household, onHouseholdDeleted }) {
+function App(props) {
+  return (
+    <HouseholdApiProvider householdId={props.household.id} userId={props.userId}>
+      <HouseholdDashboard {...props} />
+    </HouseholdApiProvider>
+  );
+}
+
+function MonthSkeleton() {
+  return (
+    <div className="card" role="status">
+      <span className="sr-only">Loading billing month</span>
+      <div aria-hidden="true" className="space-y-3 motion-safe:animate-pulse">
+        <div className="grid gap-3 sm:grid-cols-3">
+          {[1, 2, 3].map((item) => <div key={item} className="h-24 rounded-lg bg-slate-100" />)}
+        </div>
+        <div className="h-52 rounded-lg bg-slate-100" />
+      </div>
+    </div>
+  );
+}
+
+const EMPTY_ROWS = [];
+
+function HouseholdDashboard({ household, onHouseholdDeleted }) {
+  const {
+    getMonths, getMonth, createMonth, updateMonth, getRoommates, createRoommate,
+    updateRoommate, getCalculate, getSettleUp, getHistory, getRecharges, createRecharge,
+    updateRecharge, deleteMonth, deleteRecharge, updateReading, downloadExport,
+    getMe, unlinkRoommate, getInvites, inviteRoommate, revokeInvite, makeOwner,
+  } = useHouseholdApi();
   const [months, setMonths] = useState([]);
   const [roommates, setRoommates] = useState([]);
   const [selectedMonth, setSelectedMonth] = useState('');
   const [monthData, setMonthData] = useState(null);
+  const [monthEdits, setMonthEdits] = useState({});
   const [calcData, setCalcData] = useState(null);
   const [recharges, setRecharges] = useState([]);
-  const [history, setHistory] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [plan, setPlan] = useState(null);
+  const [balanceLoading, setBalanceLoading] = useState(false);
+  const [history, setHistory] = useState(EMPTY_ROWS);
+  const [monthsLoaded, setMonthsLoaded] = useState(false);
+  const [monthPending, setMonthPending] = useState(false);
+  const [loadErrors, setLoadErrors] = useState({});
+  const monthReady = Boolean(selectedMonth && monthData?.month === selectedMonth);
+  const loading = !monthsLoaded || monthPending;
+  const monthForm = monthReady ? { ...monthData, ...monthEdits } : null;
+  const currentMonth = useRef('');
+  const monthRequest = useRef(null);
+  const balanceVersion = useRef(0);
+  const inviteVersion = useRef(0);
+  const mutationPending = useRef(false);
+  const [saveStatus, setSaveStatus] = useState(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const [readingError, setReadingError] = useState(null); // shown by the readings, far below the top alert
@@ -139,9 +160,11 @@ function App({ household, onHouseholdDeleted }) {
   const [me, setMe] = useState(null);
   const [invites, setInvites] = useState([]); // owner: pending roommate invites
   const [view, setView] = useState(readStoredView);
+  const currentView = useRef(view);
 
   const isOwner = me?.role === 'owner';
   const myRoommateId = me?.roommate?.id;
+  const showSettlementPlan = view === 'household' || Boolean(myRoommateId);
   const canEdit = (roommateId) => isOwner || roommateId === myRoommateId;
 
   const selectedMonthDetails = useMemo(
@@ -149,78 +172,157 @@ function App({ household, onHouseholdDeleted }) {
     [months, selectedMonth]
   );
 
-  const loadInitial = async (monthToSelect) => {
-    setLoading(true);
-    setError(null);
+  const setLoadError = (key, err, retry) => {
+    setLoadErrors((prev) => ({ ...prev, [key]: err ? { message: err.message, retry } : null }));
+  };
+
+  const loadInitial = async (isCurrent = () => true) => {
+    setLoadError('startup', null);
     try {
-      const [monthsRes, roommatesRes, historyRes, meRes] = await Promise.all([
-        getMonths(),
-        getRoommates(),
-        getHistory(),
-        getMe(),
-      ]);
+      const [roommatesRes, meRes] = await Promise.all([getRoommates(), getMe()]);
+      if (!isCurrent()) return;
       setMe(meRes);
-      if (meRes.role === 'owner') setInvites(await getInvites());
-      const sortedMonths = [...monthsRes].sort((a, b) => (a.month > b.month ? -1 : 1));
-      setMonths(sortedMonths);
       setRoommates(roommatesRes);
-      setHistory(historyRes);
-      if (monthToSelect) {
-        setSelectedMonth(monthToSelect);
-      } else if (sortedMonths.length > 0) {
-        setSelectedMonth(sortedMonths[0].month);
-      }
     } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
+      if (isCurrent()) setLoadError('startup', err, () => loadInitial());
     }
   };
 
-  // quiet: refresh in place, keeping what's on screen instead of spinners.
-  const loadMonthData = async (month, { quiet = false } = {}) => {
-    if (!month) return;
-    if (!quiet) setLoading(true);
-    setError(null);
+  const selectMonth = (month) => {
+    if (currentMonth.current === month) return;
+    monthRequest.current?.abort();
+    currentMonth.current = month;
+    setMonthData(null);
+    setMonthEdits({});
+    setCalcData(null);
+    setRecharges([]);
+    setMonthPending(false);
+    setLoadError('month', null);
+    setSaveStatus(null);
     setReadingError(null);
-    try {
-      const [monthRes, calcRes, rechargesRes, historyRes] = await Promise.all([
-        getMonth(month),
-        // No split yet for a month without readings; that's not an error.
-        getCalculate(month).catch(() => null),
-        getRecharges(month),
-        getHistory(),
-      ]);
-      setMonthData(monthRes);
-      setCalcData(calcRes);
-      setRecharges(rechargesRes);
-      setHistory(historyRes);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    loadInitial();
-  }, []);
-
-  useEffect(() => {
-    if (selectedMonth) {
-      loadMonthData(selectedMonth);
-    }
-  }, [selectedMonth]);
-
-  const handleMonthChange = (month) => {
+    setConfirmDeleteMonth(false);
     setSelectedMonth(month);
   };
 
+  const loadMonthList = async (preferredMonth, isCurrent = () => true) => {
+    setLoadError('months', null);
+    try {
+      const items = await getMonths();
+      if (!isCurrent()) return;
+      const sorted = [...items].sort((a, b) => b.month.localeCompare(a.month));
+      const next = [preferredMonth, currentMonth.current].find(
+        (month) => sorted.some((item) => item.month === month)
+      ) ?? sorted[0]?.month ?? '';
+      setMonths(sorted);
+      selectMonth(next);
+      setMonthsLoaded(true);
+    } catch (err) {
+      if (isCurrent()) setLoadError('months', err, () => loadMonthList(preferredMonth));
+    }
+  };
+
+  const loadMonthData = async (month, { quiet = false } = {}) => {
+    if (!month || currentMonth.current !== month) return;
+    monthRequest.current?.abort();
+    const request = new AbortController();
+    monthRequest.current = request;
+    setMonthPending(!quiet);
+    setLoadError('month', null);
+    try {
+      const [details, split, payments] = await Promise.all([
+        getMonth(month, request.signal),
+        getCalculate(month, request.signal).catch((err) => {
+          if (err.status === 404) return null;
+          throw err;
+        }),
+        getRecharges(month, request.signal),
+      ]);
+      if (request.signal.aborted) return;
+      setMonthData(details);
+      setCalcData(split);
+      setRecharges(payments);
+    } catch (err) {
+      if (!request.signal.aborted) setLoadError('month', err, () => loadMonthData(month, { quiet }));
+    } finally {
+      if (!request.signal.aborted) setMonthPending(false);
+    }
+  };
+
+  const loadBalances = async () => {
+    const version = ++balanceVersion.current;
+    const includeBalances = currentView.current === 'household';
+    setBalanceLoading(true);
+    setLoadError('balances', null);
+    try {
+      const result = await getSettleUp(includeBalances);
+      // An older backend may serve the settlement plan without the combined totals.
+      const totals = includeBalances ? result.balances ?? await getHistory() : null;
+      if (version !== balanceVersion.current) return;
+      setPlan(result);
+      if (totals) setHistory(totals);
+    } catch (err) {
+      if (version === balanceVersion.current) setLoadError('balances', err, loadBalances);
+    } finally {
+      if (version === balanceVersion.current) setBalanceLoading(false);
+    }
+  };
+
+  const loadInvites = async (isCurrent = () => true) => {
+    const version = ++inviteVersion.current;
+    setLoadError('invites', null);
+    try {
+      const result = await getInvites();
+      if (isCurrent() && version === inviteVersion.current) setInvites(result);
+    } catch (err) {
+      if (isCurrent() && version === inviteVersion.current) {
+        setLoadError('invites', err, () => loadInvites());
+      }
+    }
+  };
+
+  useEffect(() => {
+    let current = true;
+    void loadInitial(() => current);
+    return () => { current = false; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (view !== 'household') return;
+    let current = true;
+    if (!monthsLoaded) void loadMonthList(undefined, () => current);
+    return () => { current = false; };
+  }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!showSettlementPlan) return;
+    void loadBalances();
+    // A roommate may answer a settlement while this app is in the background.
+    window.addEventListener('focus', loadBalances);
+    return () => window.removeEventListener('focus', loadBalances);
+  }, [view, showSettlementPlan]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (view !== 'household' || !isOwner) return;
+    let current = true;
+    void loadInvites(() => current);
+    return () => { current = false; };
+  }, [view, isOwner]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (view !== 'household' || !selectedMonth) return;
+    void loadMonthData(selectedMonth, { quiet: monthReady });
+    return () => monthRequest.current?.abort();
+  }, [view, selectedMonth]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const refreshBilling = () => Promise.all([
+    loadMonthData(currentMonth.current, { quiet: true }),
+    loadBalances(),
+  ]);
+
   const switchView = (next) => {
+    currentView.current = next;
     setView(next);
     storeView(next);
-    // Readings/payments may have changed on the dashboard.
-    if (next === 'household' && selectedMonth) loadMonthData(selectedMonth, { quiet: true });
   };
 
   const handleLinkChange = async (nextMe) => {
@@ -247,90 +349,100 @@ function App({ household, onHouseholdDeleted }) {
   };
 
   const handleMonthFieldChange = (field, value) => {
-    setMonthData((prev) => (prev ? { ...prev, [field]: value } : prev));
+    setMonthEdits((prev) => ({ ...prev, [field]: value }));
+    setSaveStatus(null);
   };
 
-  const saveMonthDetails = async () => {
-    if (!selectedMonth || !monthData) return;
+  const saveBilling = async (area, write, confirmation) => {
+    if (mutationPending.current || saving || deletingMonth) return false;
+    const month = currentMonth.current;
+    mutationPending.current = true;
     setSaving(true);
+    setError(null);
+    setSaveStatus(null);
+    if (area === 'reading') setReadingError(null);
     try {
-      const optional = (v) => (v === '' || v === null || v === undefined ? null : parseFloat(v));
-      const payload = {
-        main_start_reading: parseFloat(monthData.main_start_reading) || 0,
-        main_end_reading: parseFloat(monthData.main_end_reading) || 0,
-        monthly_bill:
-          monthMeterBill !== null && monthMeterBill >= 0
-            ? monthMeterBill
-            : parseFloat(monthData.monthly_bill) || 0,
-        dg_bill: parseFloat(monthData.dg_bill) || 0,
-        notes: monthData.notes || '',
-        // Blank clears; with all three set the backend works out monthly_bill.
-        meter_opening_balance: optional(monthData.meter_opening_balance),
-        meter_recharge: optional(monthData.meter_recharge),
-        meter_closing_balance: optional(monthData.meter_closing_balance),
-      };
-      const updated = await updateMonth(selectedMonth, payload);
-      // Keep the month list current: New Month carries the closing balance from it.
-      setMonths((prev) => prev.map((m) => (m.month === updated.month ? updated : m)));
-      await loadMonthData(selectedMonth);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  // fields: { current_reading } or { start_reading }; null clears it.
-  const handleReadingUpdate = async (roommateId, fields) => {
-    if (!selectedMonth) return;
-    setSaving(true);
-    setReadingError(null);
-    try {
-      await updateReading(selectedMonth, roommateId, fields);
-      // In place, so readings typed in other rows but not saved yet aren't lost.
-      await loadMonthData(selectedMonth, { quiet: true });
+      await write();
+      if (currentMonth.current === month) setSaveStatus({ area, message: confirmation });
+      void refreshBilling();
       return true;
     } catch (err) {
-      setReadingError(err.message);
+      if (area === 'reading') {
+        if (currentMonth.current === month) setReadingError(err.message);
+      } else {
+        setError(err.message);
+      }
       return false;
     } finally {
+      mutationPending.current = false;
       setSaving(false);
     }
   };
 
-  const handleRechargeSave = async (recharge) => {
-    if (!selectedMonth) return;
-    setSaving(true);
-    try {
-      if (recharge.id) {
-        await updateRecharge(recharge.id, recharge);
-      } else {
-        await createRecharge(recharge);
+  const saveMonthDetails = () => {
+    if (!monthReady || loading || currentMonth.current !== selectedMonth) return;
+    const optional = (value) => value === '' || value == null ? null : parseFloat(value);
+    const payload = {
+      main_start_reading: parseFloat(monthForm.main_start_reading) || 0,
+      main_end_reading: parseFloat(monthForm.main_end_reading) || 0,
+      monthly_bill: monthMeterBill !== null && monthMeterBill >= 0
+        ? monthMeterBill : parseFloat(monthForm.monthly_bill) || 0,
+      dg_bill: parseFloat(monthForm.dg_bill) || 0,
+      notes: monthForm.notes || '',
+      meter_opening_balance: optional(monthForm.meter_opening_balance),
+      meter_recharge: optional(monthForm.meter_recharge),
+      meter_closing_balance: optional(monthForm.meter_closing_balance),
+    };
+    return saveBilling('details', async () => {
+      const updated = await updateMonth(selectedMonth, payload);
+      setMonths((prev) => prev.map((m) => m.month === updated.month ? updated : m));
+      if (currentMonth.current === selectedMonth) {
+        setMonthData((prev) => ({ ...prev, ...updated }));
+        setMonthEdits({});
       }
-      // Everything, not just this month: balances to date and Settle up change too.
-      await loadMonthData(selectedMonth, { quiet: true });
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setSaving(false);
-    }
+    }, `Saved details for ${formatMonth(selectedMonth)}`);
   };
 
-  const handleRechargeDelete = async (id) => {
-    if (!selectedMonth) return;
-    setSaving(true);
-    try {
-      await deleteRecharge(id);
-      await loadMonthData(selectedMonth, { quiet: true });
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setSaving(false);
-    }
+  const handleReadingUpdate = (roommateId, fields) => {
+    if (!monthReady || currentMonth.current !== selectedMonth) return false;
+    return saveBilling(
+      'reading',
+      async () => {
+        const reading = await updateReading(selectedMonth, roommateId, fields);
+        if (currentMonth.current !== selectedMonth) return;
+        setMonthData((previous) => {
+          if (previous?.month !== selectedMonth) return previous;
+          const stored = previous.readings.find((row) => row.roommate_id === roommateId);
+          const rows = stored
+            ? previous.readings.map((row) => row.roommate_id === roommateId ? { ...row, ...reading } : row)
+            : [...previous.readings, reading];
+          return { ...previous, readings: rows };
+        });
+      },
+      `Saved reading for ${formatMonth(selectedMonth)}`
+    );
   };
+
+  const handleRechargeSave = (recharge) => saveBilling(
+    'payment',
+    async () => {
+      const payment = recharge.id ? await updateRecharge(recharge.id, recharge) : await createRecharge(recharge);
+      setRecharges((rows) => {
+        const remaining = rows.filter((row) => row.id !== payment.id);
+        if (payment.month !== currentMonth.current) return remaining;
+        return [...remaining, payment].sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
+      });
+    },
+    `Payment of ${formatMoney(recharge.amount)} saved`
+  );
+
+  const handleRechargeDelete = (id) => saveBilling('payment', async () => {
+    await deleteRecharge(id);
+    setRecharges((rows) => rows.filter((row) => row.id !== id));
+  }, 'Payment deleted');
 
   const handleExport = async () => {
-    if (!selectedMonth) return;
+    if (!monthReady) return;
     try {
       await downloadExport(selectedMonth);
     } catch (err) {
@@ -342,14 +454,15 @@ function App({ household, onHouseholdDeleted }) {
   const [deletingMonth, setDeletingMonth] = useState(false);
 
   const handleDeleteMonth = async () => {
-    if (!selectedMonth) return;
+    if (!monthReady || deletingMonth || saving) return;
     setDeletingMonth(true);
     setError(null);
     try {
       await deleteMonth(selectedMonth);
       setConfirmDeleteMonth(false);
-      const rest = months.map((m) => m.month).filter((m) => m !== selectedMonth).sort();
-      await loadInitial(rest[rest.length - 1]);
+      if (currentMonth.current === selectedMonth) selectMonth('');
+      setMonths((prev) => prev.filter((m) => m.month !== selectedMonth));
+      await Promise.all([loadMonthList(), loadBalances()]);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -360,9 +473,12 @@ function App({ household, onHouseholdDeleted }) {
   const handleMeterImported = async (imported) => {
     setShowImport(false);
     const latest = imported[imported.length - 1]?.month;
-    await loadInitial(latest);
-    // Same month still selected: its effect won't re-run, so reload it here.
-    if (latest === selectedMonth) await loadMonthData(latest);
+    const reloadCurrent = latest === currentMonth.current;
+    await Promise.all([
+      loadMonthList(latest),
+      loadBalances(),
+      reloadCurrent ? loadMonthData(latest, { quiet: true }) : null,
+    ]);
   };
 
   const handleCreateMonth = async (payload) => {
@@ -370,7 +486,10 @@ function App({ household, onHouseholdDeleted }) {
     try {
       const created = await createMonth(payload);
       setShowNewMonth(false);
-      await loadInitial(created.month);
+      setMonths((prev) => [created, ...prev.filter((m) => m.month !== created.month)]
+        .sort((a, b) => b.month.localeCompare(a.month)));
+      selectMonth(created.month);
+      await loadBalances();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -386,7 +505,7 @@ function App({ household, onHouseholdDeleted }) {
       setRoommates((prev) => [...prev, created]);
       if (!email) return { roommate: created };
       const invite = await inviteRoommate(created.id, email);
-      setInvites(await getInvites());
+      await loadInvites();
       return { roommate: created, invite };
     } catch (err) {
       setError(err.message);
@@ -399,7 +518,7 @@ function App({ household, onHouseholdDeleted }) {
   const handleInvite = async (roommateId, email) => {
     try {
       const invite = await inviteRoommate(roommateId, email);
-      setInvites(await getInvites());
+      await loadInvites();
       return invite;
     } catch (err) {
       setError(err.message);
@@ -423,7 +542,7 @@ function App({ household, onHouseholdDeleted }) {
   const handleRevokeInvite = async (inviteId) => {
     try {
       await revokeInvite(inviteId);
-      setInvites(await getInvites());
+      await loadInvites();
     } catch (err) {
       setError(err.message);
     }
@@ -434,7 +553,7 @@ function App({ household, onHouseholdDeleted }) {
     try {
       const updated = await updateRoommate(id, payload);
       setRoommates((prev) => prev.map((r) => (r.id === id ? updated : r)));
-      if (selectedMonth) await loadMonthData(selectedMonth);
+      await refreshBilling();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -444,13 +563,13 @@ function App({ household, onHouseholdDeleted }) {
 
   // Prepaid meter balances entered for the selected month -> its bill (or null).
   const monthMeterBill = meterBill(
-    monthData?.meter_opening_balance,
-    monthData?.meter_recharge,
-    monthData?.meter_closing_balance
+    monthForm?.meter_opening_balance,
+    monthForm?.meter_recharge,
+    monthForm?.meter_closing_balance
   );
   const previousMonth = months.find((m) => m.month < selectedMonth);
   const hasMeterBalances = ['meter_opening_balance', 'meter_recharge', 'meter_closing_balance'].some(
-    (f) => monthData?.[f] !== null && monthData?.[f] !== undefined && monthData?.[f] !== ''
+    (f) => monthForm?.[f] !== null && monthForm?.[f] !== undefined && monthForm?.[f] !== ''
   );
 
   // Before any sub-meter reading there's no split, but the month summary only
@@ -470,7 +589,7 @@ function App({ household, onHouseholdDeleted }) {
       dg_bill: dg,
     };
   }, [calcData, monthData]);
-  const splitRows = calcData?.roommates || [];
+  const splitRows = calcData?.roommates ?? EMPTY_ROWS;
   // Everything roommates recharged this month (recharges holds the selected month's).
   const rechargeTotals = useMemo(() => {
     const totals = { all: 0, main: 0, dg: 0 };
@@ -536,19 +655,17 @@ function App({ household, onHouseholdDeleted }) {
       <div className="mx-auto max-w-7xl space-y-6">
         {/* Header */}
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-          <div className="inline-flex self-start rounded-lg bg-slate-200/70 p-1" role="tablist">
+          <div className="inline-flex self-start rounded-lg bg-slate-200/70 p-1" role="group" aria-label="Dashboard view">
             {[
               ['mine', 'My dashboard'],
               ['household', 'Household'],
             ].map(([key, label]) => (
               <button
                 key={key}
-                role="tab"
-                aria-selected={view === key}
+                type="button"
+                aria-pressed={view === key}
                 onClick={() => switchView(key)}
-                className={
-                  view === key ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
-                }
+                className="min-h-11 text-slate-600 aria-pressed:bg-white aria-pressed:text-slate-900 aria-pressed:shadow-sm"
               >
                 {label}
               </button>
@@ -556,50 +673,60 @@ function App({ household, onHouseholdDeleted }) {
           </div>
           {view === 'household' && (
             <div className="flex flex-wrap items-center gap-3">
-              <MonthSelector
-                months={months}
-                selectedMonth={selectedMonth}
-                onChange={handleMonthChange}
-              />
+              <MonthSelector months={months} selectedMonth={selectedMonth} onChange={selectMonth} />
               {isOwner && (
                 <button
                   onClick={() => setShowNewMonth(true)}
-                  disabled={loading || showNewMonth}
-                  className="btn-secondary"
+                  disabled={!monthsLoaded || saving || deletingMonth || showNewMonth}
+                  className="btn-primary min-h-11"
                 >
-                  New Month
+                  New month
                 </button>
               )}
-              {isOwner && (
-                <button
-                  onClick={() => setConfirmDeleteMonth(true)}
-                  disabled={!selectedMonth || loading || confirmDeleteMonth}
-                  className="btn-danger"
-                >
-                  Delete month
-                </button>
-              )}
-              {isOwner && (
-                <button
-                  onClick={() => setShowImport(true)}
-                  disabled={loading || showImport}
-                  className="btn-secondary"
-                >
-                  Import meter report
-                </button>
-              )}
-              <button
-                onClick={handleExport}
-                disabled={!selectedMonth || loading}
-                className="btn-primary"
-              >
-                Export Report
-              </button>
+              <details className="relative">
+                <summary className="flex min-h-11 cursor-pointer items-center rounded-md border bg-white px-3 text-sm">
+                  More actions <span aria-hidden="true" className="ml-2">?</span>
+                </summary>
+                <div className="absolute right-0 z-10 mt-2 grid w-48 gap-1 rounded-lg border bg-white p-2 shadow-lg">
+                  <button onClick={handleExport} disabled={!monthReady || loading} className="btn-secondary min-h-11">
+                    Export report
+                  </button>
+                  {isOwner && (
+                    <>
+                      <button
+                        onClick={(e) => {
+                          e.currentTarget.closest('details').open = false;
+                          setShowImport(true);
+                        }}
+                        disabled={!monthsLoaded || saving || deletingMonth || showImport}
+                        className="btn-secondary min-h-11"
+                      >
+                        Import meter report
+                      </button>
+                      <button
+                        onClick={(e) => {
+                          e.currentTarget.closest('details').open = false;
+                          setConfirmDeleteMonth(true);
+                        }}
+                        disabled={!monthReady || loading || saving || deletingMonth}
+                        className="btn-danger min-h-11"
+                      >
+                        Delete month
+                      </button>
+                    </>
+                  )}
+                </div>
+              </details>
             </div>
           )}
         </div>
 
-        {error && <ErrorAlert message={error} onRetry={() => loadInitial(selectedMonth)} />}
+        {error && <ErrorAlert message={error} />}
+        {Object.entries(loadErrors).map(([key, failure]) => failure &&
+          (key === 'startup' || view === 'household' || key === 'balances') && (
+            <ErrorAlert key={key} message={failure.message} onRetry={failure.retry} />
+          )
+        )}
 
         {view === 'household' && confirmDeleteMonth && selectedMonth && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900">
@@ -612,7 +739,7 @@ function App({ household, onHouseholdDeleted }) {
                   : ' The month after it keeps counting from the readings it starts from now.')}
             </span>
             <span className="flex gap-2">
-              <button onClick={handleDeleteMonth} disabled={deletingMonth} className="btn-danger">
+              <button onClick={handleDeleteMonth} disabled={deletingMonth || saving} className="btn-danger">
                 {deletingMonth ? 'Deleting…' : 'Delete month'}
               </button>
               <button onClick={() => setConfirmDeleteMonth(false)} className="btn-secondary">
@@ -629,6 +756,10 @@ function App({ household, onHouseholdDeleted }) {
               key={me.roommate.id}
               active={view === 'mine'}
               isOwner={isOwner}
+              settlementPlan={plan}
+              settlementPending={balanceLoading}
+              settlementStale={Boolean(loadErrors.balances)}
+              onBalancesChanged={loadBalances}
               roommates={roommates}
               onLinkChange={handleLinkChange}
               voiceEnabled={Boolean(me.voice_enabled)}
@@ -638,7 +769,7 @@ function App({ household, onHouseholdDeleted }) {
 
         {view === 'mine' ? (
           !me ? (
-            <LoadingSpinner />
+            !loadErrors.startup && <LoadingSpinner />
           ) : me.roommate ? null : (
             <LinkRoommateCard roommates={roommates} isOwner={isOwner} onLinked={handleLinkChange} />
           )
@@ -651,7 +782,7 @@ function App({ household, onHouseholdDeleted }) {
               />
             )}
 
-            {isOwner && !showImport && (showNewMonth || (!loading && months.length === 0)) && (
+            {isOwner && !showImport && (showNewMonth || (monthsLoaded && months.length === 0)) && (
               <NewMonthForm
                 months={months}
                 onCreate={handleCreateMonth}
@@ -660,8 +791,8 @@ function App({ household, onHouseholdDeleted }) {
               />
             )}
 
-            {loading && months.length === 0 ? (
-              <LoadingSpinner />
+            {!monthsLoaded ? (
+              !loadErrors.months && <LoadingSpinner />
             ) : months.length === 0 ? (
               <div className="card">
                 <h2 className="mb-1 text-lg font-semibold text-slate-900">Roommates</h2>
@@ -686,195 +817,205 @@ function App({ household, onHouseholdDeleted }) {
               </div>
             ) : (
               <>
-                {summary.units_mismatch > 0 && (
-                  <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                    Roommates&apos; meters show{' '}
-                    <span className="font-semibold">{formatNumber(summary.units_mismatch)} more units</span> than the
-                    main meter, so the readings were probably taken on different dates. This month&apos;s bill is
-                    split by each roommate&apos;s own units, so it still adds up to {formatMoney(summary.total_bill)};
-                    the extra days are billed next month.
-                  </div>
+                {!monthReady ? (
+                  !loadErrors.month && <MonthSkeleton />
+                ) : (
+                  <>
+                    {summary.units_mismatch > 0 && (
+                      <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                        Roommates&apos; meters show{' '}
+                        <span className="font-semibold">{formatNumber(summary.units_mismatch)} more units</span> than the
+                        main meter, so the readings were probably taken on different dates. This month&apos;s bill is
+                        split by each roommate&apos;s own units, so it still adds up to {formatMoney(summary.total_bill)};
+                        the extra days are billed next month.
+                      </div>
+                    )}
+
+                    {/* Summary Cards */}
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
+                      <SummaryCard
+                        label="Main Units"
+                        value={formatNumber(summary.main_units)}
+                        subtext={`Start: ${formatNumber(monthData?.main_start_reading, 2)} → End: ${formatNumber(
+                          monthData?.main_end_reading,
+                          2
+                        )}`}
+                      />
+                      <SummaryCard
+                        label="Common Units"
+                        value={formatNumber(summary.common_units)}
+                        subtext={
+                          summary.common_units == null
+                            ? 'Main units − roommates’ units, once readings are in'
+                            : summary.units_mismatch > 0
+                              ? `None: roommates ${formatNumber(summary.sub_units_total)} > main ${formatNumber(summary.main_units)}`
+                              : `${formatNumber(summary.main_units)} main − ${formatNumber(summary.sub_units_total)} roommates · ${formatNumber(summary.common_share)} each (${summary.active_roommates} people)`
+                        }
+                      />
+                      <SummaryCard
+                        label="Rate per Unit"
+                        value={formatMoney(summary.rate_per_unit)}
+                        subtext={summary.units_mismatch > 0 ? 'Monthly bill ÷ roommates’ units' : 'Monthly bill ÷ main units'}
+                      />
+                      <SummaryCard
+                        label="Total electricity bill"
+                        value={formatMoney(summary.total_bill)}
+                        subtext="Includes main meter and DG"
+                      />
+                      <SummaryCard
+                        label="DG portion"
+                        value={formatMoney(summary.dg_bill)}
+                        subtext="Included in the total bill"
+                      />
+                      <SummaryCard
+                        label="Total Recharges"
+                        value={formatMoney(rechargeTotals.all)}
+                        subtext={`Main ${formatMoney(rechargeTotals.main)} · DG ${formatMoney(rechargeTotals.dg)} · ${recharges.length} payment${recharges.length === 1 ? '' : 's'}`}
+                      />
+                    </div>
+
+                    {/* Month details form */}
+                    <div className="card">
+                      <h2 className="mb-4 text-lg font-semibold text-slate-900">Monthly Inputs</h2>
+                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+                        <div className="flex flex-col gap-1">
+                          <label htmlFor="billing-month" className="text-sm font-medium text-slate-600">Month</label>
+                          <input id="billing-month" value={selectedMonthDetails?.month || ''} disabled />
+                        </div>
+                        <div className="flex flex-col gap-1">
+                          <label htmlFor="billing-main-start" className="text-sm font-medium text-slate-600">Main Start Reading</label>
+                          <input
+                            id="billing-main-start"
+                            inputMode="decimal"
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value={monthForm?.main_start_reading ?? ''}
+                            disabled={!isOwner || saving || deletingMonth}
+                            onChange={(e) => handleMonthFieldChange('main_start_reading', e.target.value)}
+                          />
+                        </div>
+                        <div className="flex flex-col gap-1">
+                          <label htmlFor="billing-main-end" className="text-sm font-medium text-slate-600">Main End Reading</label>
+                          <input
+                            id="billing-main-end"
+                            inputMode="decimal"
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value={monthForm?.main_end_reading ?? ''}
+                            disabled={!isOwner || saving || deletingMonth}
+                            onChange={(e) => handleMonthFieldChange('main_end_reading', e.target.value)}
+                          />
+                        </div>
+                        <div className="flex flex-col gap-1">
+                          <label htmlFor="billing-main-bill" className="text-sm font-medium text-slate-600">
+                            Monthly Bill (amount deducted)
+                          </label>
+                          <input
+                            id="billing-main-bill"
+                            inputMode="decimal"
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value={monthMeterBill ?? monthForm?.monthly_bill ?? ''}
+                            disabled={!isOwner || saving || deletingMonth}
+                            readOnly={monthMeterBill !== null}
+                            title={monthMeterBill !== null ? 'Worked out from the prepaid meter balances' : undefined}
+                            className={monthMeterBill !== null ? 'bg-slate-50' : ''}
+                            onChange={(e) => handleMonthFieldChange('monthly_bill', e.target.value)}
+                          />
+                        </div>
+                        <div className="flex flex-col gap-1">
+                          <label htmlFor="billing-dg-bill" className="text-sm font-medium text-slate-600">DG Bill</label>
+                          <input
+                            id="billing-dg-bill"
+                            inputMode="decimal"
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value={monthForm?.dg_bill ?? ''}
+                            disabled={!isOwner || saving || deletingMonth}
+                            onChange={(e) => handleMonthFieldChange('dg_bill', e.target.value)}
+                          />
+                        </div>
+                      </div>
+                      {/* Only once the month is loaded, so typing isn't overwritten by it. */}
+                      {monthForm?.month === selectedMonth && (isOwner || hasMeterBalances) && (
+                        <MeterBalanceFields
+                          opening={monthForm?.meter_opening_balance}
+                          recharge={monthForm?.meter_recharge}
+                          closing={monthForm?.meter_closing_balance}
+                          onChange={handleMonthFieldChange}
+                          disabled={!isOwner || saving || deletingMonth}
+                          idPrefix="month"
+                          openingHint={
+                            previousMonth?.meter_closing_balance != null
+                              ? `${formatMoney(previousMonth.meter_closing_balance)} was ${previousMonth.month}'s closing balance`
+                              : null
+                          }
+                        />
+                      )}
+                      {isOwner ? (
+                        <div className="mt-4 flex items-center gap-3">
+                          <button
+                            onClick={saveMonthDetails}
+                            disabled={saving || !monthReady || loading || deletingMonth}
+                            className="btn-primary"
+                          >
+                            {saving ? 'Saving…' : 'Save Month Details'}
+                          </button>
+                          <span role="status" className="text-sm text-emerald-700">
+                            {saveStatus?.area === 'details' && saveStatus.message}
+                          </span>
+                        </div>
+                      ) : (
+                        <p className="mt-4 text-xs text-slate-500">
+                          Only the household owner can change the main meter and bill amounts.
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Readings */}
+                    <div className="card">
+                      <h2 className="mb-4 text-lg font-semibold text-slate-900">Meter Readings</h2>
+                      {readingError && <ErrorAlert message={readingError} />}
+                      <ReadingsTable
+                        key={selectedMonth}
+                        rows={readingRows}
+                        onUpdate={handleReadingUpdate}
+                        canEdit={canEdit}
+                        mainUnits={summary.main_units ?? null}
+                        loading={saving || deletingMonth}
+                      />
+                      <p role="status" className="text-sm text-emerald-700">
+                        {saveStatus?.area === 'reading' && saveStatus.message}
+                      </p>
+                    </div>
+
+                    {/* Recharges */}
+                    <div className="card">
+                      <h2 className="mb-4 text-lg font-semibold text-slate-900">Recharges / Payments</h2>
+                      <RechargesTable
+                        key={selectedMonth}
+                        recharges={recharges}
+                        roommates={roommates}
+                        month={selectedMonth}
+                        onSave={handleRechargeSave}
+                        onDelete={handleRechargeDelete}
+                        canEdit={canEdit}
+                        loading={saving || deletingMonth}
+                        status={saveStatus?.area === 'payment' ? saveStatus.message : ''}
+                      />
+                    </div>
+
+                    {/* Bill Split */}
+                    <div className="card">
+                      <h2 className="mb-4 text-lg font-semibold text-slate-900">Bill Split</h2>
+                      <BillSplitTable rows={splitRows} />
+                    </div>
+                  </>
                 )}
-
-                {/* Summary Cards */}
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
-                  <SummaryCard
-                    label="Main Units"
-                    value={formatNumber(summary.main_units)}
-                    subtext={`Start: ${formatNumber(monthData?.main_start_reading, 2)} → End: ${formatNumber(
-                      monthData?.main_end_reading,
-                      2
-                    )}`}
-                  />
-                  <SummaryCard
-                    label="Common Units"
-                    value={formatNumber(summary.common_units)}
-                    subtext={
-                      summary.common_units == null
-                        ? 'Main units − roommates’ units, once readings are in'
-                        : summary.units_mismatch > 0
-                          ? `None: roommates ${formatNumber(summary.sub_units_total)} > main ${formatNumber(summary.main_units)}`
-                          : `${formatNumber(summary.main_units)} main − ${formatNumber(summary.sub_units_total)} roommates · ${formatNumber(summary.common_share)} each (${summary.active_roommates} people)`
-                    }
-                  />
-                  <SummaryCard
-                    label="Rate per Unit"
-                    value={formatMoney(summary.rate_per_unit)}
-                    subtext={summary.units_mismatch > 0 ? 'Monthly bill ÷ roommates’ units' : 'Monthly bill ÷ main units'}
-                  />
-                  <SummaryCard
-                    label="Total Bill"
-                    value={formatMoney(summary.total_bill)}
-                    subtext="Main electricity bill"
-                  />
-                  <SummaryCard
-                    label="DG Bill"
-                    value={formatMoney(summary.dg_bill)}
-                    subtext="Split equally among active roommates"
-                  />
-                  <SummaryCard
-                    label="Total Recharges"
-                    value={formatMoney(rechargeTotals.all)}
-                    subtext={`Main ${formatMoney(rechargeTotals.main)} · DG ${formatMoney(rechargeTotals.dg)} · ${recharges.length} payment${recharges.length === 1 ? '' : 's'}`}
-                  />
-                </div>
-
-                {/* Month details form */}
-                <div className="card">
-                  <h2 className="mb-4 text-lg font-semibold text-slate-900">Monthly Inputs</h2>
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
-                    <div className="flex flex-col gap-1">
-                      <label className="text-xs font-medium text-slate-500">Month</label>
-                      <input value={selectedMonthDetails?.month || ''} disabled />
-                    </div>
-                    <div className="flex flex-col gap-1">
-                      <label className="text-xs font-medium text-slate-500">Main Start Reading</label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        value={monthData?.main_start_reading ?? ''}
-                        disabled={!isOwner}
-                        onChange={(e) => handleMonthFieldChange('main_start_reading', e.target.value)}
-                      />
-                    </div>
-                    <div className="flex flex-col gap-1">
-                      <label className="text-xs font-medium text-slate-500">Main End Reading</label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        value={monthData?.main_end_reading ?? ''}
-                        disabled={!isOwner}
-                        onChange={(e) => handleMonthFieldChange('main_end_reading', e.target.value)}
-                      />
-                    </div>
-                    <div className="flex flex-col gap-1">
-                      <label className="text-xs font-medium text-slate-500">
-                        Monthly Bill (amount deducted)
-                      </label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        value={monthMeterBill ?? monthData?.monthly_bill ?? ''}
-                        disabled={!isOwner}
-                        readOnly={monthMeterBill !== null}
-                        title={monthMeterBill !== null ? 'Worked out from the prepaid meter balances' : undefined}
-                        className={monthMeterBill !== null ? 'bg-slate-50' : ''}
-                        onChange={(e) => handleMonthFieldChange('monthly_bill', e.target.value)}
-                      />
-                    </div>
-                    <div className="flex flex-col gap-1">
-                      <label className="text-xs font-medium text-slate-500">DG Bill</label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        value={monthData?.dg_bill ?? ''}
-                        disabled={!isOwner}
-                        onChange={(e) => handleMonthFieldChange('dg_bill', e.target.value)}
-                      />
-                    </div>
-                  </div>
-                  {/* Only once the month is loaded, so typing isn't overwritten by it. */}
-                  {monthData?.month === selectedMonth && (isOwner || hasMeterBalances) && (
-                    <MeterBalanceFields
-                      opening={monthData?.meter_opening_balance}
-                      recharge={monthData?.meter_recharge}
-                      closing={monthData?.meter_closing_balance}
-                      onChange={handleMonthFieldChange}
-                      disabled={!isOwner}
-                      idPrefix="month"
-                      openingHint={
-                        previousMonth?.meter_closing_balance != null
-                          ? `${formatMoney(previousMonth.meter_closing_balance)} was ${previousMonth.month}'s closing balance`
-                          : null
-                      }
-                    />
-                  )}
-                  {isOwner ? (
-                    <div className="mt-4 flex items-center gap-3">
-                      <button
-                        onClick={saveMonthDetails}
-                        disabled={saving || !selectedMonth}
-                        className="btn-primary"
-                      >
-                        {saving ? 'Saving…' : 'Save Month Details'}
-                      </button>
-                    </div>
-                  ) : (
-                    <p className="mt-4 text-xs text-slate-500">
-                      Only the household owner can change the main meter and bill amounts.
-                    </p>
-                  )}
-                </div>
-
-                {/* Readings */}
-                <div className="card">
-                  <h2 className="mb-4 text-lg font-semibold text-slate-900">Meter Readings</h2>
-                  {readingError && (
-                    <div className="mb-3">
-                      <ErrorAlert message={readingError} />
-                    </div>
-                  )}
-                  {loading ? (
-                    <LoadingSpinner />
-                  ) : (
-                    <ReadingsTable
-                      key={selectedMonth}
-                      rows={readingRows}
-                      onUpdate={handleReadingUpdate}
-                      canEdit={canEdit}
-                      mainUnits={summary.main_units ?? null}
-                      loading={saving}
-                    />
-                  )}
-                </div>
-
-                {/* Recharges */}
-                <div className="card">
-                  <h2 className="mb-4 text-lg font-semibold text-slate-900">Recharges / Payments</h2>
-                  {loading ? (
-                    <LoadingSpinner />
-                  ) : (
-                    <RechargesTable
-                      recharges={recharges}
-                      roommates={roommates}
-                      month={selectedMonth}
-                      onSave={handleRechargeSave}
-                      onDelete={handleRechargeDelete}
-                      canEdit={canEdit}
-                      loading={saving}
-                    />
-                  )}
-                </div>
-
-                {/* Bill Split */}
-                <div className="card">
-                  <h2 className="mb-4 text-lg font-semibold text-slate-900">Bill Split</h2>
-                  {loading ? <LoadingSpinner /> : <BillSplitTable rows={splitRows} />}
-                </div>
 
                 {/* Roommates */}
                 <div className="card">
@@ -939,17 +1080,22 @@ function App({ household, onHouseholdDeleted }) {
                           />
                         ))}
                       </div>
-                    ) : (
-                      <p className="text-sm text-slate-500">No running balance history available.</p>
+                    ) : plan ? (
+                      <p className="text-sm text-slate-500">No running balances yet.</p>
+                    ) : balanceLoading && (
+                      <p role="status" className="text-sm text-slate-500">Loading balances…</p>
                     )}
                   </div>
                 </div>
 
                 <SettleUpCard
-                  refreshKey={history}
+                  plan={plan}
+                  pending={balanceLoading || saving || deletingMonth}
+                  stale={Boolean(loadErrors.balances)}
                   myId={myRoommateId}
                   isOwner={isOwner}
-                  onChanged={() => loadMonthData(selectedMonth, { quiet: true })}
+                  onRefresh={loadBalances}
+                  onChanged={loadBalances}
                 />
               </>
             )}

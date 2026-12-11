@@ -39,11 +39,18 @@ def post(client, body=b"audio", today=None, content_type="audio/webm;codecs=opus
 
 
 def test_returns_a_draft(client, monkeypatch):
+    class FixedDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 10, 7)
+
+    monkeypatch.setattr(main, "date", FixedDate)
     calls = stub_stt(monkeypatch, "kal DG mein dedh hazaar dale")
-    r = post(client)
+    r = post(client, today=FixedDate.today().isoformat())
     assert r.status_code == 200
     assert r.json() == {
-        "transcript": "kal DG mein dedh hazaar dale", "amount": 1500.0, "date": (date.today() - timedelta(days=1)).isoformat(),
+        "transcript": "kal DG mein dedh hazaar dale", "amount": 1500.0,
+        "date": (FixedDate.today() - timedelta(days=1)).isoformat(),
         "date_said": True, "meter": "dg", "meter_said": True,
     }
     assert calls == [(b"audio", "audio/webm;codecs=opus")]

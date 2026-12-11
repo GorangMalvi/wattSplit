@@ -22,49 +22,63 @@ function ReadingsTable({ rows, onUpdate, loading, canEdit = () => true, mainUnit
   };
 
   const draftOf = (row, field) => drafts[key(row.roommate_id, field)];
+  const endDraft = (row) => {
+    const numeric = parseFloat(draftOf(row, 'current_reading'));
+    return Number.isFinite(numeric) && numeric >= 0 ? numeric : undefined;
+  };
   const clearDrafts = (row, ...fields) =>
     setDrafts((prev) => {
       const next = { ...prev };
-      for (const field of fields) delete next[key(row.roommate_id, field)];
+      for (const field of fields) {
+        const draftKey = key(row.roommate_id, field);
+        if (next[draftKey] === drafts[draftKey]) delete next[draftKey];
+      }
       return next;
     });
 
   // A first reading has nothing to count from until a start reading is given.
   const needsStart = (row) => row.previous_editable && row.start_reading === null && row.fallback_reading === null;
   const endHeld = (row) => {
-    const typed = parseFloat(draftOf(row, 'current_reading'));
-    return needsStart(row) && typed >= 0 && typed !== row.current_reading;
+    const typed = endDraft(row);
+    return needsStart(row) && typed !== undefined && typed !== row.current_reading;
   };
   // A start of 0 is only right for a brand-new meter, so it's asked about.
   const zeroTyped = (row) => row.start_reading !== 0 && parseFloat(draftOf(row, 'start_reading')) === 0;
 
+  const saveFields = async (row, fields, ...savedDrafts) => {
+    if (loading || !(await onUpdate(row.roommate_id, fields))) return false;
+    clearDrafts(row, ...savedDrafts);
+    return true;
+  };
+
   const saveStart = (row, start, extra = {}) => {
     const fields = { start_reading: start, ...extra };
-    if (endHeld(row)) fields.current_reading = parseFloat(draftOf(row, 'current_reading'));
-    clearDrafts(row, 'start_reading', 'current_reading');
-    onUpdate(row.roommate_id, fields);
+    if (endHeld(row)) {
+      fields.current_reading = endDraft(row);
+      return saveFields(row, fields, 'start_reading', 'current_reading');
+    }
+    return saveFields(row, fields, 'start_reading');
   };
 
   const handleBlur = (row, field) => {
     const value = draftOf(row, field);
-    if (value === undefined) return;
+    if (value === undefined || loading) return;
     if (value.trim() === '') {
-      clearDrafts(row, field);
-      if (row[field] !== null && row[field] !== undefined) onUpdate(row.roommate_id, { [field]: null });
+      if (row[field] == null) clearDrafts(row, field);
+      else void saveFields(row, { [field]: null }, field);
       return;
     }
     const numeric = parseFloat(value);
-    if (Number.isNaN(numeric) || numeric < 0 || numeric === row[field]) {
+    if (!Number.isFinite(numeric) || numeric < 0 || numeric === row[field]) {
       clearDrafts(row, field);
       return;
     }
     if (field === 'start_reading') {
-      if (numeric !== 0) saveStart(row, numeric);
+      if (numeric !== 0) void saveStart(row, numeric);
       return;
     }
     if (needsStart(row)) return; // held until the start reading is in
-    clearDrafts(row, field);
-    onUpdate(row.roommate_id, { [field]: numeric });
+    void saveFields(row, { [field]: numeric }, field);
   };
 
   const input = (row, field, placeholder) => {
@@ -72,6 +86,7 @@ function ReadingsTable({ rows, onUpdate, loading, canEdit = () => true, mainUnit
     return (
       <input
         type="number"
+        inputMode="decimal"
         step="0.01"
         min="0"
         aria-label={`${row.name} ${field === 'start_reading' ? 'start' : 'current'} reading`}
@@ -79,7 +94,12 @@ function ReadingsTable({ rows, onUpdate, loading, canEdit = () => true, mainUnit
         value={drafts[k] !== undefined ? drafts[k] : row[field] ?? ''}
         disabled={loading}
         onChange={(e) => handleChange(row.roommate_id, field, e.target.value)}
-        onBlur={() => handleBlur(row, field)}
+        onBlur={(e) => {
+          if (!e.currentTarget.validity.badInput) handleBlur(row, field);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur();
+        }}
         className="w-32 text-right"
       />
     );
@@ -112,13 +132,13 @@ function ReadingsTable({ rows, onUpdate, loading, canEdit = () => true, mainUnit
                           <button
                             onClick={() => saveStart(row, 0, { new_meter: true })}
                             disabled={loading}
-                            className="btn-secondary px-2 py-1 text-xs"
+                            className="btn-secondary min-h-11 px-2 text-xs"
                           >
                             Yes, it starts at 0
                           </button>
                           <button
                             onClick={() => clearDrafts(row, 'start_reading')}
-                            className="btn-secondary px-2 py-1 text-xs"
+                            className="btn-secondary min-h-11 px-2 text-xs"
                           >
                             No
                           </button>
@@ -160,8 +180,9 @@ function ReadingsTable({ rows, onUpdate, loading, canEdit = () => true, mainUnit
                         current={row.current_reading}
                         start={row.start_reading}
                         oldFinal={row.old_meter_final}
+                        typedEnd={endDraft(row)}
                         disabled={loading}
-                        onSave={(fields) => onUpdate(row.roommate_id, fields)}
+                        onSave={(fields) => saveFields(row, fields, 'start_reading', 'current_reading')}
                       />
                     </div>
                   ) : (

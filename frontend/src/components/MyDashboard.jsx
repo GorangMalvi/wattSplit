@@ -1,13 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  createRecharge,
-  deleteReading,
-  deleteRecharge,
-  getMyDashboard,
-  linkMyRoommate,
-  unlinkMyRoommate,
-  updateReading,
-} from '../api';
+import { useHouseholdApi } from '../householdApi';
 import { formatMoney, formatMonth, formatNumber, today } from '../format';
 import BalanceCard from './BalanceCard';
 import ErrorAlert from './ErrorAlert';
@@ -20,6 +12,7 @@ import VoicePaymentButton, { canRecord } from './VoicePaymentButton';
 
 // First visit: "which roommate are you?"
 function LinkRoommateCard({ roommates, isOwner = false, onLinked }) {
+  const { linkMyRoommate } = useHouseholdApi();
   const [name, setName] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
@@ -107,6 +100,7 @@ const parseReading = (text) => {
 // table can pick the month. When there's no reading last month (e.g. your first
 // month) the start reading is asked for too, instead of counting the whole meter.
 function ReadingForm({ months, month, onMonthChange: setMonth, roommateId, onSaved }) {
+  const { updateReading } = useHouseholdApi();
   const options = useMemo(() => readingMonths(months), [months]);
   const selected = options.find((m) => m.month === month);
   const [value, setValue] = useState('');
@@ -114,6 +108,7 @@ function ReadingForm({ months, month, onMonthChange: setMonth, roommateId, onSav
   const [newMeter, setNewMeter] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
+  const [savedMessage, setSavedMessage] = useState('');
 
   const stored = selected?.current_reading ?? '';
   const storedStart = selected?.start_reading ?? '';
@@ -164,9 +159,11 @@ function ReadingForm({ months, month, onMonthChange: setMonth, roommateId, onSav
     e.preventDefault();
     if (!canSave) return;
     setSaving(true);
+    setSavedMessage('');
     setError(null);
     try {
       await updateReading(month, roommateId, changes);
+      setSavedMessage(`Reading saved for ${formatMonth(month)}`);
       onSaved();
     } catch (err) {
       setError(err.message);
@@ -178,9 +175,11 @@ function ReadingForm({ months, month, onMonthChange: setMonth, roommateId, onSav
   const saveReplacement = async (fields) => {
     setSaving(true);
     setError(null);
+    setSavedMessage('');
     try {
       await updateReading(month, roommateId, fields);
-      await onSaved();
+      setSavedMessage(`Reading saved for ${formatMonth(month)}`);
+      onSaved();
       return true;
     } catch (err) {
       setError(err.message);
@@ -291,6 +290,7 @@ function ReadingForm({ months, month, onMonthChange: setMonth, roommateId, onSav
         <button type="submit" disabled={saving || !canSave} className="btn-primary">
           {saving ? 'Saving…' : selected?.current_reading === null ? 'Submit reading' : 'Update reading'}
         </button>
+        <p role="status" className="min-h-5 text-sm text-emerald-700">{savedMessage}</p>
       </form>
       <MeterReplacement
         key={month}
@@ -312,12 +312,14 @@ function ReadingForm({ months, month, onMonthChange: setMonth, roommateId, onSav
 // largest payment so far, to flag amounts far above it (speech-to-text can
 // hear "do hazaar" as 20000, and typos happen).
 function PaymentForm({ roommateId, onSaved, voiceEnabled = false, biggestPayment = 0 }) {
+  const { createRecharge } = useHouseholdApi();
   const [date, setDate] = useState(today());
   const [amount, setAmount] = useState('');
   const [notes, setNotes] = useState('');
   const [meter, setMeter] = useState('main');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
+  const [savedMessage, setSavedMessage] = useState('');
   const [heard, setHeard] = useState(null); // the last voice draft
   const value = parseFloat(amount);
   const unusualAbove = biggestPayment > 0 ? biggestPayment * 3 : 10000;
@@ -337,9 +339,11 @@ function PaymentForm({ roommateId, onSaved, voiceEnabled = false, biggestPayment
     e.preventDefault();
     if (Number.isNaN(value) || value <= 0) return;
     setSaving(true);
+    setSavedMessage('');
     setError(null);
     try {
       await createRecharge({ date, roommate_id: roommateId, amount: value, notes, meter });
+      setSavedMessage(`Payment of ${formatMoney(value)} saved`);
       setAmount('');
       setNotes('');
       setHeard(null);
@@ -442,6 +446,7 @@ function PaymentForm({ roommateId, onSaved, voiceEnabled = false, biggestPayment
       >
         {saving ? 'Saving…' : 'Add payment'}
       </button>
+      <p role="status" className="min-h-5 text-sm text-emerald-700">{savedMessage}</p>
     </form>
   );
 }
@@ -479,7 +484,11 @@ function UsageChart({ months }) {
 
 // active: the tab is showing. Each time it's shown again the data refreshes in
 // the background (the Household tab may have changed it) without a spinner.
-function MyDashboard({ active = true, isOwner = false, roommates, onLinkChange, voiceEnabled = false }) {
+function MyDashboard({
+  active = true, isOwner = false, onLinkChange, voiceEnabled = false,
+  settlementPlan, settlementPending, settlementStale, onBalancesChanged,
+}) {
+  const { deleteReading, deleteRecharge, getMyDashboard, getMyPayments, unlinkMyRoommate } = useHouseholdApi();
   const [dash, setDash] = useState(null);
   const [error, setError] = useState(null);
   const [unlinking, setUnlinking] = useState(false);
@@ -487,41 +496,103 @@ function MyDashboard({ active = true, isOwner = false, roommates, onLinkChange, 
   const [confirmDelete, setConfirmDelete] = useState(null);
   const [readingMonth, setReadingMonth] = useState(null);
   const [confirmDeleteReading, setConfirmDeleteReading] = useState(null);
-  const readingCard = useRef(null);
+  const readingHeading = useRef(null);
+  const dashboardRequest = useRef(null);
+  const pageRequest = useRef(null);
+  const [paymentHistory, setPaymentHistory] = useState({ rows: [], cursor: null });
+  const [loadingPage, setLoadingPage] = useState(false);
+  const [pageError, setPageError] = useState(null);
+  const [refreshError, setRefreshError] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
-  const load = () =>
-    getMyDashboard()
-      .then((d) => {
-        setDash(d);
-        setError(null);
-      })
-      .catch((err) => setError(err.message));
+  const load = async () => {
+    dashboardRequest.current?.abort();
+    const request = new AbortController();
+    dashboardRequest.current = request;
+    setRefreshError(null);
+    try {
+      const result = await getMyDashboard(request.signal);
+      if (request.signal.aborted) return;
+      pageRequest.current?.abort();
+      setLoadingPage(false);
+      setPageError(null);
+      setPaymentHistory({ rows: result.recharges, cursor: result.next_payment_cursor });
+      setDash(result);
+    } catch (err) {
+      if (!request.signal.aborted) setRefreshError(err.message);
+    }
+  };
 
   useEffect(() => {
-    if (active) load();
+    if (active) void load();
+    return () => {
+      dashboardRequest.current?.abort();
+      pageRequest.current?.abort();
+      pageRequest.current = null;
+      setLoadingPage(false);
+    };
   }, [active]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const loadOlderPayments = async () => {
+    if (!paymentHistory.cursor || pageRequest.current || deleting) return;
+    const request = new AbortController();
+    pageRequest.current = request;
+    setLoadingPage(true);
+    setPageError(null);
+    try {
+      const page = await getMyPayments(paymentHistory.cursor, request.signal);
+      if (request.signal.aborted) return;
+      setPaymentHistory(({ rows }) => ({
+        rows: [...rows, ...page.rows],
+        cursor: page.next_cursor,
+      }));
+    } catch (err) {
+      if (!request.signal.aborted) setPageError(err.message);
+    } finally {
+      if (pageRequest.current === request) {
+        pageRequest.current = null;
+        setLoadingPage(false);
+      }
+    }
+  };
+
+  const refreshAfterChange = () => Promise.all([load(), onBalancesChanged()]);
+
   const removePayment = async (id) => {
+    if (deleting) return;
+    setDeleting(true);
+    setError(null);
     try {
       await deleteRecharge(id);
-      await load();
+      setConfirmDelete(null);
+      setPaymentHistory((prev) => ({ ...prev, rows: prev.rows.filter((row) => row.id !== id) }));
+      await refreshAfterChange();
     } catch (err) {
       setError(err.message);
+    } finally {
+      setDeleting(false);
     }
   };
 
   const editReading = (month) => {
     setReadingMonth(month);
-    readingCard.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    readingHeading.current?.focus({ preventScroll: true });
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    readingHeading.current?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
   };
 
   const removeReading = async (month) => {
-    setConfirmDeleteReading(null);
+    if (deleting) return;
+    setDeleting(true);
+    setError(null);
     try {
       await deleteReading(month, dash.roommate.id);
-      await load();
+      setConfirmDeleteReading(null);
+      await refreshAfterChange();
     } catch (err) {
       setError(err.message);
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -536,7 +607,7 @@ function MyDashboard({ active = true, isOwner = false, roommates, onLinkChange, 
     }
   };
 
-  if (error && !dash) return <ErrorAlert message={error} onRetry={load} />;
+  if (refreshError && !dash) return <ErrorAlert message={refreshError} onRetry={load} />;
   if (!dash) return <LoadingSpinner />;
 
   const { roommate, months } = dash;
@@ -549,12 +620,41 @@ function MyDashboard({ active = true, isOwner = false, roommates, onLinkChange, 
   const history = [...months]
     .filter((m) => m.is_active || m.current_reading !== null || m.recharges > 0 || m.billed)
     .reverse();
-  const payments = [...dash.recharges].reverse();
+  const payments = paymentHistory.rows;
   const options = readingMonths(months);
   // Default to the newest month; keep the user's pick while it's still valid.
   const formMonth = options.some((m) => m.month === readingMonth)
     ? readingMonth
     : options[0]?.month || '';
+
+  const readingActions = (month) => {
+    if (confirmDeleteReading === month.month) {
+      return (
+        <div className="flex flex-wrap items-center gap-2 py-2">
+          <span className="text-sm">Delete reading?</span>
+          <button onClick={() => removeReading(month.month)} disabled={deleting}
+                  className="btn-danger min-h-11">Delete</button>
+          <button onClick={() => setConfirmDeleteReading(null)} disabled={deleting}
+                  className="btn-secondary min-h-11">Keep</button>
+        </div>
+      );
+    }
+
+    const hasReading = month.current_reading !== null;
+    if (!hasReading && !month.is_active) return null;
+    return (
+      <div className="flex flex-wrap gap-2">
+        <button onClick={() => editReading(month.month)} className="btn-secondary min-h-11">
+          {hasReading ? 'Edit reading' : 'Add reading'}
+        </button>
+        {hasReading && (
+          <button onClick={() => setConfirmDeleteReading(month.month)} className="btn-danger min-h-11">
+            Delete reading
+          </button>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-6">
@@ -583,7 +683,16 @@ function MyDashboard({ active = true, isOwner = false, roommates, onLinkChange, 
         )}
       </div>
 
-      {error && <ErrorAlert message={error} onRetry={load} />}
+      <nav aria-label="Dashboard actions" className="grid grid-cols-2 gap-2 sm:flex">
+        <a href="#submit-reading" className="btn-primary grid min-h-11 place-items-center rounded-md px-3 text-center text-sm">
+          Submit reading
+        </a>
+        <a href="#add-payment" className="btn-secondary grid min-h-11 place-items-center rounded-md px-3 text-center text-sm">
+          Add payment
+        </a>
+      </nav>
+      {error && <ErrorAlert message={error} />}
+      {refreshError && <ErrorAlert message={`Could not refresh the dashboard. ${refreshError}`} onRetry={load} />}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <BalanceCard name="Balance to date" balance={dash.balance} />
@@ -608,7 +717,15 @@ function MyDashboard({ active = true, isOwner = false, roommates, onLinkChange, 
         />
       </div>
 
-      <SettleUpCard personal myId={roommate.id} refreshKey={dash} onChanged={load} />
+      <SettleUpCard
+        personal
+        myId={roommate.id}
+        plan={settlementPlan}
+        pending={settlementPending}
+        stale={settlementStale}
+        onRefresh={onBalancesChanged}
+        onChanged={refreshAfterChange}
+      />
 
       <div className="card">
         <h3 className="mb-1 text-lg font-semibold text-slate-900">By meter</h3>
@@ -655,23 +772,24 @@ function MyDashboard({ active = true, isOwner = false, roommates, onLinkChange, 
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <div className="card scroll-mt-4" ref={readingCard}>
-          <h3 className="mb-4 text-lg font-semibold text-slate-900">Submit meter reading</h3>
+        <div className="card">
+          <h3 id="submit-reading" tabIndex={-1} ref={readingHeading}
+              className="mb-4 scroll-mt-4 text-lg font-semibold text-slate-900">Submit meter reading</h3>
           <ReadingForm
             months={months}
             month={formMonth}
             onMonthChange={setReadingMonth}
             roommateId={roommate.id}
-            onSaved={load}
+            onSaved={refreshAfterChange}
           />
         </div>
         <div className="card">
-          <h3 className="mb-4 text-lg font-semibold text-slate-900">Add a payment</h3>
+          <h3 id="add-payment" tabIndex={-1} className="mb-4 scroll-mt-4 text-lg font-semibold text-slate-900">Add a payment</h3>
           <PaymentForm
             roommateId={roommate.id}
-            onSaved={load}
-            voiceEnabled={voiceEnabled}
-            biggestPayment={Math.max(0, ...dash.recharges.map((p) => p.amount))}
+            onSaved={refreshAfterChange}
+            voiceEnabled={voiceEnabled && active}
+            biggestPayment={dash.biggest_payment}
           />
         </div>
       </div>
@@ -683,7 +801,29 @@ function MyDashboard({ active = true, isOwner = false, roommates, onLinkChange, 
 
       <div className="card">
         <h3 className="mb-4 text-lg font-semibold text-slate-900">Monthly history</h3>
-        <div className="table-wrap">
+        {history.length === 0 && <p className="text-sm text-slate-600 md:hidden">No months yet.</p>}
+        <ul className="divide-y md:hidden">
+          {history.map((month) => (
+            <li key={month.month}>
+              <details>
+                <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">
+                  {formatMonth(month.month)} ? {month.billed
+                    ? `Balance ${formatMoney(month.balance)}`
+                    : 'Bill pending'}
+                </summary>
+                <dl className="grid grid-cols-2 gap-x-3 gap-y-1 pb-3 text-sm">
+                  <dt>Reading</dt><dd>{formatNumber(month.current_reading)}</dd>
+                  <dt>Own units</dt><dd>{formatNumber(month.sub_units)}</dd>
+                  <dt>Common units</dt><dd>{formatNumber(month.common_share)}</dd>
+                  <dt>Bill</dt><dd>{formatMoney(month.total_bill)}</dd>
+                  <dt>Paid</dt><dd>{formatMoney(month.recharges)}</dd>
+                </dl>
+                <div className="pb-3">{readingActions(month)}</div>
+              </details>
+            </li>
+          ))}
+        </ul>
+        <div className="table-wrap hidden md:block">
           <table className="data-table">
             <thead>
               <tr>
@@ -731,36 +871,7 @@ function MyDashboard({ active = true, isOwner = false, roommates, onLinkChange, 
                     {formatMoney(m.balance)}
                   </td>
                   <td className="whitespace-nowrap text-center">
-                    {confirmDeleteReading === m.month ? (
-                      <span className="inline-flex items-center gap-2">
-                        <span className="text-xs text-slate-600">Delete reading?</span>
-                        <button onClick={() => removeReading(m.month)} className="btn-danger text-xs">
-                          Delete
-                        </button>
-                        <button
-                          onClick={() => setConfirmDeleteReading(null)}
-                          className="btn-secondary text-xs"
-                        >
-                          Keep
-                        </button>
-                      </span>
-                    ) : m.current_reading !== null ? (
-                      <span className="inline-flex gap-2">
-                        <button onClick={() => editReading(m.month)} className="btn-secondary text-xs">
-                          Edit
-                        </button>
-                        <button
-                          onClick={() => setConfirmDeleteReading(m.month)}
-                          className="btn-danger text-xs"
-                        >
-                          Delete
-                        </button>
-                      </span>
-                    ) : m.is_active ? (
-                      <button onClick={() => editReading(m.month)} className="btn-secondary text-xs">
-                        Add
-                      </button>
-                    ) : null}
+                    {readingActions(m)}
                   </td>
                 </tr>
               ))}
@@ -796,21 +907,28 @@ function MyDashboard({ active = true, isOwner = false, roommates, onLinkChange, 
                 </div>
                 {confirmDelete === p.id ? (
                   <div className="flex gap-2">
-                    <button onClick={() => removePayment(p.id)} className="btn-danger text-xs">
+                    <button onClick={() => removePayment(p.id)} disabled={deleting} className="btn-danger min-h-11 text-xs">
                       Delete
                     </button>
-                    <button onClick={() => setConfirmDelete(null)} className="btn-secondary text-xs">
+                    <button onClick={() => setConfirmDelete(null)} disabled={deleting} className="btn-secondary min-h-11 text-xs">
                       Keep
                     </button>
                   </div>
                 ) : (
-                  <button onClick={() => setConfirmDelete(p.id)} className="btn-secondary text-xs">
+                  <button onClick={() => setConfirmDelete(p.id)} disabled={deleting} className="btn-secondary min-h-11 text-xs">
                     Remove
                   </button>
                 )}
               </li>
             ))}
           </ul>
+        )}
+        {pageError && <ErrorAlert message={pageError} />}
+        {paymentHistory.cursor && (
+          <button className="btn-secondary mt-3 min-h-11" onClick={loadOlderPayments}
+                  disabled={loadingPage || deleting}>
+            {loadingPage ? 'Loading payments?' : 'Show older payments'}
+          </button>
         )}
       </div>
     </div>

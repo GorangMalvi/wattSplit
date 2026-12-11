@@ -1,7 +1,6 @@
-import { useEffect, useState } from 'react';
-import App from './App';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { acceptInvite, getHouseholds, lookupInvite } from './api';
 import AccountPage from './components/AccountPage';
-import { acceptInvite, getHouseholds, lookupInvite, setActiveHousehold } from './api';
 import AuthScreen from './components/AuthScreen';
 import ErrorAlert from './components/ErrorAlert';
 import HouseholdSetup from './components/HouseholdSetup';
@@ -9,6 +8,8 @@ import LoadingSpinner from './components/LoadingSpinner';
 import { supabase, supabaseConfigured } from './supabase';
 
 const HOUSEHOLD_KEY = 'wattsplit.household';
+const App = lazy(() => import('./App'));
+const expiredInvite = (err) => [404, 410].includes(err.status);
 
 function readStoredHousehold() {
   try {
@@ -95,8 +96,11 @@ function Notice({ notice, onClose }) {
       <div
         className={`mx-auto flex max-w-7xl items-center justify-between gap-3 rounded-lg border px-4 py-2 text-sm ${tone}`}
       >
-        <span>{notice.text}</span>
-        <button onClick={onClose} className="px-2 py-0 text-xs underline">
+        <span role={notice.tone === 'success' ? 'status' : 'alert'}>{notice.text}</span>
+        {notice.retry && (
+          <button onClick={notice.retry} className="btn-secondary min-h-11">Retry</button>
+        )}
+        <button onClick={onClose} className="min-h-11 px-2 text-xs underline">
           Dismiss
         </button>
       </div>
@@ -118,41 +122,77 @@ function Root() {
   useState(takeHouseholdLink); // once, before households load
   const [invite, setInvite] = useState(null);
   const [notice, setNotice] = useState(null);
+  const [lookupAttempt, setLookupAttempt] = useState(0);
+  const [householdAttempt, setHouseholdAttempt] = useState(0);
+  const [loadedUser, setLoadedUser] = useState(null);
+  const acceptance = useRef(null);
+  const copyTimer = useRef(null);
+  const retryHouseholds = () => {
+    setError(null);
+    setHouseholdAttempt((attempt) => attempt + 1);
+  };
 
-  const dropInvite = () => {
+  const dropInvite = useCallback(() => {
     clearInviteCode();
     setInviteCode(null);
     setInvite(null);
-  };
+  }, []);
 
   useEffect(() => {
-    if (!inviteCode) return;
+    if (!inviteCode || session !== null) return;
+    let current = true;
     lookupInvite(inviteCode)
-      .then(setInvite)
+      .then((result) => {
+        if (!current) return;
+        setInvite(result);
+        setNotice(null);
+      })
       .catch((err) => {
-        dropInvite();
-        setNotice({ tone: 'error', text: err.message });
+        if (!current) return;
+        if (expiredInvite(err)) dropInvite();
+        setNotice({
+          tone: 'error',
+          text: err.message,
+          retry: expiredInvite(err) ? null : () => setLookupAttempt((n) => n + 1),
+        });
       });
-  }, [inviteCode]); // eslint-disable-line react-hooks/exhaustive-deps
+    return () => { current = false; };
+  }, [inviteCode, session, lookupAttempt, dropInvite]);
 
   useEffect(() => {
     if (!supabase) return undefined;
-    supabase.auth.getSession().then(({ data }) => setSession(data.session));
-    const { data } = supabase.auth.onAuthStateChange((_event, next) => setSession(next));
+    const { data } = supabase.auth.onAuthStateChange((_event, next) => {
+      setSession(next);
+      if (!next) {
+        setLoadedUser(null);
+        setError(null);
+        setAddingHousehold(false);
+        setShowAccount(false);
+      }
+    });
     return () => data.subscription.unsubscribe();
   }, []);
+
+  useEffect(() => () => clearTimeout(copyTimer.current), []);
 
   const userId = session?.user?.id;
 
   useEffect(() => {
-    setHouseholds(null);
-    setError(null);
     if (!userId) return;
+    let current = true;
     (async () => {
       // Signed in with an invite pending: accept it first, then open that household.
       if (inviteCode) {
         try {
-          const joined = await acceptInvite(inviteCode);
+          const key = `${userId}:${inviteCode}`;
+          if (acceptance.current?.key !== key) {
+            const request = acceptInvite(inviteCode, userId).finally(() => {
+              if (acceptance.current?.request === request) acceptance.current = null;
+            });
+            acceptance.current = { key, request };
+          }
+          const joined = await acceptance.current.request;
+          if (!current) return;
           storeHousehold(joined.id);
           try {
             localStorage.setItem('wattsplit.view', 'mine');
@@ -160,19 +200,30 @@ function Root() {
             // Storage unavailable: App opens on its default tab.
           }
           setNotice({ tone: 'success', text: `You've joined ${joined.name}. Welcome!` });
+          setAddingHousehold(false);
           dropInvite();
         } catch (err) {
-          setNotice({ tone: 'error', text: err.message });
-          // Signed in with a different email: keep the invite for the right account.
-          if (err.status !== 403) dropInvite();
+          if (!current) return;
+          if (expiredInvite(err)) dropInvite();
+          setNotice({
+            tone: 'error',
+            text: err.message,
+            retry: err.status === undefined || err.status >= 500 || err.status === 429
+              ? retryHouseholds
+              : null,
+          });
         }
       }
       const list = await getHouseholds();
+      if (!current) return;
       setHouseholds(list);
       const stored = readStoredHousehold();
       setActiveId(list.some((h) => h.id === stored) ? stored : list[0]?.id ?? null);
-    })().catch((err) => setError(err.message));
-  }, [userId]); // eslint-disable-line react-hooks/exhaustive-deps
+      setLoadedUser(userId);
+    })().catch((err) => { if (current) setError({ userId, message: err.message }); });
+    return () => { current = false; };
+    // Acceptance may clear the code before the household request finishes.
+  }, [userId, householdAttempt, dropInvite]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const selectHousehold = (id) => {
     storeHousehold(id);
@@ -193,7 +244,8 @@ function Root() {
     try {
       await navigator.clipboard.writeText(code);
       setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
+      clearTimeout(copyTimer.current);
+      copyTimer.current = setTimeout(() => setCopied(false), 1500);
     } catch {
       // Clipboard blocked: the code is visible on screen anyway.
     }
@@ -217,15 +269,15 @@ function Root() {
     );
   }
 
-  if (error) {
+  if (error?.userId === userId) {
     return (
       <CenteredMessage>
-        <ErrorAlert message={error} onRetry={() => window.location.reload()} />
+        <ErrorAlert message={error.message} onRetry={retryHouseholds} />
       </CenteredMessage>
     );
   }
 
-  if (households === null) return <LoadingSpinner />;
+  if (households === null || loadedUser !== userId) return <LoadingSpinner />;
 
   if (showAccount) {
     return (
@@ -255,9 +307,6 @@ function Root() {
       </>
     );
   }
-
-  // Set before App's effects run so every request carries this household.
-  setActiveHousehold(active.id);
 
   return (
     <>
@@ -302,17 +351,20 @@ function Root() {
         </div>
       </div>
       <Notice notice={notice} onClose={() => setNotice(null)} />
-      <App
-        key={active.id}
-        household={active}
-        onHouseholdDeleted={() => {
-          const rest = households.filter((h) => h.id !== active.id);
-          setHouseholds(rest);
-          setNotice({ tone: 'success', text: `Deleted "${active.name}".` });
-          if (rest.length > 0) selectHousehold(rest[0].id);
-          else setActiveId(null);
-        }}
-      />
+      <Suspense fallback={<LoadingSpinner />}>
+        <App
+          key={`${userId}:${active.id}`}
+          userId={userId}
+          household={active}
+          onHouseholdDeleted={() => {
+            const rest = households.filter((h) => h.id !== active.id);
+            setHouseholds(rest);
+            setNotice({ tone: 'success', text: `Deleted "${active.name}".` });
+            if (rest.length > 0) selectHousehold(rest[0].id);
+            else setActiveId(null);
+          }}
+        />
+      </Suspense>
     </>
   );
 }

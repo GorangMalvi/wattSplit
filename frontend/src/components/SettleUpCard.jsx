@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { createSettlement, getSettleUp, respondSettlement } from '../api';
+import { useRef, useState } from 'react';
+import { useHouseholdApi } from '../householdApi';
 import { formatMoney, formatMonth, today } from '../format';
 import ErrorAlert from './ErrorAlert';
 
@@ -7,7 +7,6 @@ import ErrorAlert from './ErrorAlert';
 // puts an amount in verification; it only counts once the receiver marks it
 // received. The backend says which buttons each person gets (s.actions).
 //
-// refreshKey: changes whenever the balances do (the card reloads then).
 // myId: the viewer's roommate, if linked. isOwner: may send for anyone.
 // personal: only what involves the viewer (My dashboard).
 
@@ -308,24 +307,16 @@ function Owed({ plan, myId, personal }) {
   ));
 }
 
-function SettleUpCard({ refreshKey, myId, isOwner = false, personal = false, onChanged }) {
-  const [plan, setPlan] = useState(null);
+function SettleUpCard({ plan, pending, stale, myId, isOwner = false, personal = false, onChanged, onRefresh }) {
+  const { createSettlement, respondSettlement } = useHouseholdApi();
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
-
-  const load = () =>
-    getSettleUp()
-      .then(setPlan)
-      .catch((err) => setError(err.message));
-
-  useEffect(() => {
-    load();
-    // The other person may have answered while the app was in the background.
-    window.addEventListener('focus', load);
-    return () => window.removeEventListener('focus', load);
-  }, [refreshKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const mutationPending = useRef(false);
+  const actionDisabled = saving || pending || stale;
 
   const change = async (request) => {
+    if (mutationPending.current || actionDisabled) return false;
+    mutationPending.current = true;
     setSaving(true);
     setError(null);
     try {
@@ -334,9 +325,10 @@ function SettleUpCard({ refreshKey, myId, isOwner = false, personal = false, onC
       return true;
     } catch (err) {
       setError(err.message);
-      await load(); // it may have changed on the other person's phone
+      await onRefresh(); // it may have changed on the other person's phone
       return false;
     } finally {
+      mutationPending.current = false;
       setSaving(false);
     }
   };
@@ -352,12 +344,7 @@ function SettleUpCard({ refreshKey, myId, isOwner = false, personal = false, onC
     );
   const respond = (id, action, reason) => change(() => respondSettlement(id, action, reason));
 
-  const retry = () => {
-    setError(null);
-    load();
-  };
-
-  if (!plan) return error ? <ErrorAlert message={error} onRetry={retry} /> : null;
+  if (!plan) return pending ? <div className="card" role="status">Loading settlement plan…</div> : null;
   // The web app deploys faster than the backend: an older one has no verification.
   if (!plan.positions || !plan.waiting_for) {
     return (
@@ -393,7 +380,7 @@ function SettleUpCard({ refreshKey, myId, isOwner = false, personal = false, onC
       {open.length > 0 && (
         <ul className="mb-3 divide-y divide-amber-200 rounded-md border border-amber-200 bg-amber-50/50 px-3">
           {open.map((s) => (
-            <Payment key={s.id} settlement={s} myId={myId} saving={saving} onAction={respond} />
+            <Payment key={s.id} settlement={s} myId={myId} saving={actionDisabled} onAction={respond} />
           ))}
         </ul>
       )}
@@ -407,7 +394,7 @@ function SettleUpCard({ refreshKey, myId, isOwner = false, personal = false, onC
               myId={myId}
               isOwner={isOwner && !personal}
               hasWaiting={hasWaiting(t)}
-              saving={saving}
+              saving={actionDisabled}
               onSend={send}
             />
           ))}
@@ -428,7 +415,7 @@ function SettleUpCard({ refreshKey, myId, isOwner = false, personal = false, onC
           {/* The latest always show, so one just answered doesn't seem to vanish. */}
           <ul className="divide-y divide-slate-100">
             {closed.slice(0, RECENT).map((s) => (
-              <Payment key={s.id} settlement={s} myId={myId} saving={saving} onAction={respond} />
+              <Payment key={s.id} settlement={s} myId={myId} saving={actionDisabled} onAction={respond} />
             ))}
           </ul>
           {closed.length > RECENT && (
@@ -438,7 +425,7 @@ function SettleUpCard({ refreshKey, myId, isOwner = false, personal = false, onC
               </summary>
               <ul className="divide-y divide-slate-100">
                 {closed.slice(RECENT).map((s) => (
-                  <Payment key={s.id} settlement={s} myId={myId} saving={saving} onAction={respond} />
+                  <Payment key={s.id} settlement={s} myId={myId} saving={actionDisabled} onAction={respond} />
                 ))}
               </ul>
             </details>

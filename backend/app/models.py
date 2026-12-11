@@ -363,10 +363,22 @@ class DashboardMonth(BaseModel):
     dg_balance: Optional[float]
 
 
+class PaymentCursor(BaseModel):
+    date: date
+    id: int
+
+
+class PaymentPage(BaseModel):
+    rows: List[RechargeOut]
+    next_cursor: Optional[PaymentCursor]
+
+
 class Dashboard(BaseModel):
     roommate: RoommateOut
     months: List[DashboardMonth]
     recharges: List[RechargeOut]
+    next_payment_cursor: Optional[PaymentCursor] = None
+    biggest_payment: float = 0.0
     total_bill_cumulative: float
     total_recharges_cumulative: float
     balance: float
@@ -465,3 +477,4 @@ class SettleUp(BaseModel):
     # Dated after today: probably a wrong date.
     future_payments: List[FuturePayment] = []
     settlements: List[SettlementOut]
+    balances: List[RunningBalance] = Field(default_factory=list)

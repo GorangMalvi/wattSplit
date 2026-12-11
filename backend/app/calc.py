@@ -419,7 +419,7 @@ def _meter(rec: Any) -> str:
     return "dg" if rec.get("meter") == "dg" else "main"
 
 
-def calculate_month(month: str, data: HouseholdData) -> Dict[str, Any]:
+def calculate_month(month: str, data: HouseholdData, *, include_running: bool = True) -> Dict[str, Any]:
     """
     Calculate the full split for ``month``.
 
@@ -459,7 +459,7 @@ def calculate_month(month: str, data: HouseholdData) -> Dict[str, Any]:
         "month": month,
         "summary": summary,
         "roommates": frontend_roommates,
-        "running_balances": household_balances(data, upto=month),
+        "running_balances": household_balances(data, upto=month) if include_running else [],
     }
 
 

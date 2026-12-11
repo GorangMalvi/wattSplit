@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { voicePayment } from '../api';
+import { useHouseholdApi } from '../householdApi';
 import { today } from '../format';
 
 const MAX_SECONDS = 15;
@@ -35,80 +35,102 @@ function MicIcon({ className }) {
 // "Say it": records up to 15 s, sends it, and hands back the draft payment
 // (onDraft). Saving stays with the form, so the person checks it first.
 function VoicePaymentButton({ onDraft, disabled }) {
-  const [state, setState] = useState('idle'); // idle | recording | sending
+  const { voicePayment } = useHouseholdApi();
+  const [state, setState] = useState('idle');
   const [seconds, setSeconds] = useState(0);
   const [error, setError] = useState(null);
-  const recorder = useRef(null);
-  const timer = useRef(null);
-  const started = useRef(0);
-  const cancelled = useRef(false);
+  const operation = useRef(null);
 
-  const cleanup = () => {
-    clearInterval(timer.current);
-    recorder.current?.stream.getTracks().forEach((t) => t.stop());
+  const releaseRecording = (recording) => {
+    clearInterval(recording.timer);
+    recording.stream?.getTracks().forEach((track) => track.stop());
   };
 
-  // Unmounted (e.g. the tab closes mid-recording): stop the mic, drop the result.
-  // Set again on mount, since React may mount, unmount and remount in development.
-  useEffect(() => {
-    cancelled.current = false;
-    return () => {
-      cancelled.current = true;
-      if (recorder.current?.state === 'recording') recorder.current.stop();
-      cleanup();
-    };
+  useEffect(() => () => {
+    const recording = operation.current;
+    if (!recording) return;
+    operation.current = null;
+    recording.controller.abort();
+    if (recording.recorder?.state === 'recording') recording.recorder.stop();
+    releaseRecording(recording);
   }, []);
 
-  const send = async (blob) => {
-    setState('sending');
-    try {
-      const draft = await voicePayment(blob, today());
-      if (!cancelled.current) onDraft(draft);
-    } catch (err) {
-      if (!cancelled.current) setError(err.message);
-    } finally {
-      if (!cancelled.current) setState('idle');
-    }
+  const finish = (recording) => {
+    if (operation.current !== recording) return;
+    operation.current = null;
+    setState('idle');
   };
 
   const start = async () => {
+    if (operation.current || disabled) return;
+    const recording = { controller: new AbortController() };
+    operation.current = recording;
+    const { signal } = recording.controller;
     setError(null);
-    let stream;
+    setState('requesting');
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    } catch (err) {
-      setError(micError(err));
-      return;
-    }
-    const type = recordingType();
-    const rec = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
-    const chunks = [];
-    rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-    rec.onstop = () => {
-      cleanup();
-      if (cancelled.current) return;
-      const length = (Date.now() - started.current) / 1000;
-      if (length < MIN_SECONDS) {
-        setState('idle');
-        setError('That was too short. Tap the mic, say the payment, then tap Stop.');
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      recording.stream = stream;
+      if (signal.aborted) {
+        releaseRecording(recording);
         return;
       }
-      send(new Blob(chunks, { type: rec.mimeType || type || 'audio/webm' }));
-    };
-    recorder.current = rec;
-    started.current = Date.now();
-    setSeconds(0);
-    rec.start();
-    setState('recording');
-    timer.current = setInterval(() => {
-      const s = (Date.now() - started.current) / 1000;
-      setSeconds(Math.floor(s));
-      if (s >= MAX_SECONDS && rec.state === 'recording') rec.stop();
-    }, 250);
+
+      const type = recordingType();
+      const recorder = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+      recording.recorder = recorder;
+      const chunks = [];
+      const startedAt = Date.now();
+
+      recorder.ondataavailable = ({ data }) => {
+        if (!signal.aborted && data.size) chunks.push(data);
+      };
+      recorder.onerror = () => {
+        releaseRecording(recording);
+        if (operation.current === recording) {
+          setError('The recording stopped. Try again or enter the payment manually.');
+          finish(recording);
+        }
+      };
+      recorder.onstop = async () => {
+        releaseRecording(recording);
+        if (operation.current !== recording) return;
+        if (Date.now() - startedAt < MIN_SECONDS * 1000) {
+          setError('That was too short. Tap the mic, say the payment, then tap Stop.');
+          finish(recording);
+          return;
+        }
+
+        setState('sending');
+        try {
+          const blob = new Blob(chunks, { type: recorder.mimeType || type || 'audio/webm' });
+          const draft = await voicePayment(blob, today(), signal);
+          if (!signal.aborted) onDraft(draft);
+        } catch (err) {
+          if (!signal.aborted) setError(err.message);
+        } finally {
+          finish(recording);
+        }
+      };
+
+      recorder.start();
+      setSeconds(0);
+      setState('recording');
+      recording.timer = setInterval(() => {
+        const elapsed = (Date.now() - startedAt) / 1000;
+        setSeconds(Math.floor(elapsed));
+        if (elapsed >= MAX_SECONDS && recorder.state === 'recording') recorder.stop();
+      }, 250);
+    } catch (err) {
+      releaseRecording(recording);
+      if (!signal.aborted) setError(micError(err));
+      finish(recording);
+    }
   };
 
   const stop = () => {
-    if (recorder.current?.state === 'recording') recorder.current.stop();
+    const recorder = operation.current?.recorder;
+    if (recorder?.state === 'recording') recorder.stop();
   };
 
   return (
@@ -116,7 +138,7 @@ function VoicePaymentButton({ onDraft, disabled }) {
       {state === 'recording' ? (
         <div className="flex flex-wrap items-center gap-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2">
           <span className="relative flex h-3 w-3">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-400 opacity-75" />
+            <span className="absolute inline-flex h-full w-full motion-safe:animate-ping rounded-full bg-rose-400 opacity-75" />
             <span className="relative inline-flex h-3 w-3 rounded-full bg-rose-500" />
           </span>
           <span className="text-sm font-medium text-rose-700 tabular-nums">
@@ -130,8 +152,8 @@ function VoicePaymentButton({ onDraft, disabled }) {
         <button
           type="button"
           onClick={start}
-          disabled={disabled || state === 'sending'}
-          className="btn-secondary inline-flex items-center gap-2"
+          disabled={disabled || state !== 'idle'}
+          className="btn-secondary inline-flex min-h-11 items-center gap-2"
         >
           <MicIcon className="h-4 w-4" />
           {state === 'sending' ? 'Understanding…' : 'Say it'}
@@ -142,7 +164,7 @@ function VoicePaymentButton({ onDraft, disabled }) {
           e.g. “500 rupees yesterday, DG” or “kal dedh hazaar ka recharge kiya”
         </p>
       )}
-      {error && <p className="text-sm text-rose-600">{error}</p>}
+      {error && <p role="alert" className="text-sm text-rose-600">{error}</p>}
     </div>
   );
 }

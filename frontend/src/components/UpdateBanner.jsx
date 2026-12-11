@@ -40,13 +40,13 @@ function UpdateBanner({ enabled = Capacitor.isNativePlatform() && !import.meta.e
           <button
             onClick={download}
             disabled={opening}
-            className="bg-white px-3 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+            className="min-h-11 min-w-11 bg-white px-3 text-sm font-semibold text-indigo-700 hover:bg-indigo-50"
           >
             {opening ? 'Opening…' : 'Update'}
           </button>
           <button
             onClick={() => setUpdate(null)}
-            className="px-3 py-1 text-xs text-white/90 underline hover:text-white"
+            className="min-h-11 min-w-11 px-3 text-sm text-white/90 underline hover:text-white"
           >
             Later
           </button>
