@@ -1,10 +1,19 @@
+import { FormField } from '@/components/molecules';
+import {
+  Button, Input, Table, TableBody, TableCell, TableContainer, TableHead,
+  TableHeader, TableLabel, TableRow,
+} from '@/components/ui';
+import { Select } from '@/components/ui/select';
 import { useState } from 'react';
 import { formatMoney, formatMonth, today } from '../format';
 import MeterBadge, { METERS } from './MeterBadge';
 
+const meterOptions = METERS.map(([value, label]) => ({ value, label }));
+
 // canEdit(roommateId): whether this user may add/change that roommate's payments.
 function RechargesTable({ recharges, roommates, month, onSave, onDelete, loading, status, canEdit = () => true }) {
   const editable = roommates.filter((rm) => canEdit(rm.id));
+  const roommateOptions = editable.map(({ id, name }) => ({ value: id, label: name }));
   // With a single choice (a member's own roommate) there's nothing to pick.
   const defaultRoommate = editable.length === 1 ? editable[0].id : '';
   const currentDate = today();
@@ -54,94 +63,91 @@ function RechargesTable({ recharges, roommates, month, onSave, onDelete, loading
   return (
     <div className="space-y-4">
       {editable.length > 0 && (
-        <form onSubmit={addNew} className="rounded-lg bg-slate-50 p-3 sm:p-4">
+        <form onSubmit={addNew} className="rounded-lg bg-background p-3 sm:p-4">
           <h3 className="mb-3 text-sm font-semibold">Add a payment</h3>
           <fieldset disabled={loading} className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <label className="grid min-w-0 gap-1 text-sm font-medium">
-              Date
-              <input name="date" type="date" required value={newRecharge.date} onChange={updateNew} />
-            </label>
-            <label className="grid min-w-0 gap-1 text-sm font-medium">
-              Roommate
-              <select name="roommate_id" required value={newRecharge.roommate_id} onChange={updateNew}>
-                <option value="" disabled>Select roommate</option>
-                {editable.map((rm) => <option key={rm.id} value={rm.id}>{rm.name}</option>)}
-              </select>
-            </label>
-            <label className="grid min-w-0 gap-1 text-sm font-medium">
-              Amount (?)
-              <input name="amount" type="number" min="0.01" step="0.01" inputMode="decimal"
+            <FormField label="Date">
+              <Input name="date" type="date" required value={newRecharge.date} onChange={updateNew} />
+            </FormField>
+            <FormField label="Roommate">
+              <Select
+                name="roommate_id"
+                required
+                disabled={loading}
+                value={newRecharge.roommate_id}
+                placeholder="Select roommate"
+                options={roommateOptions}
+                onValueChange={(roommate_id) => setNewRecharge((prev) => ({ ...prev, roommate_id }))}
+              />
+            </FormField>
+            <FormField label="Amount (₹)">
+              <Input name="amount" type="number" min="0.01" step="0.01" inputMode="decimal"
                      required value={newRecharge.amount} onChange={updateNew} />
-            </label>
-            <label className="grid min-w-0 gap-1 text-sm font-medium">
-              Meter
-              <select name="meter" value={newRecharge.meter} onChange={updateNew}>
-                {METERS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-              </select>
-            </label>
-            <label className="grid min-w-0 gap-1 text-sm font-medium">
-              Notes (optional)
-              <input name="notes" value={newRecharge.notes} onChange={updateNew} />
-            </label>
-            <button type="submit" className="btn-primary min-h-11 self-end">
+            </FormField>
+            <FormField label="Meter">
+              <Select
+                name="meter"
+                disabled={loading}
+                value={newRecharge.meter}
+                options={meterOptions}
+                onValueChange={(meter) => setNewRecharge((prev) => ({ ...prev, meter }))}
+              />
+            </FormField>
+            <FormField label="Notes (optional)">
+              <Input name="notes" value={newRecharge.notes} onChange={updateNew} />
+            </FormField>
+            <Button type="submit" className="self-end">
               Add payment
-            </button>
+            </Button>
           </fieldset>
           {newRecharge.date && !newRecharge.date.startsWith(month) && (
-            <p className="mt-2 text-sm text-slate-600">
+            <p className="mt-2 text-sm text-muted-foreground">
               This payment will appear under {formatMonth(newRecharge.date.slice(0, 7))}.
             </p>
           )}
         </form>
       )}
-      <p role="status" className={status ? 'text-sm text-emerald-700' : 'sr-only'}>{status}</p>
-      <div className="table-wrap">
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>Date</th>
-              <th>Roommate</th>
-              <th className="text-right">Amount</th>
-              <th>Meter</th>
-              <th>Notes</th>
-              <th className="text-center">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-200">
+      <p role="status" className={status ? 'text-sm text-success' : 'sr-only'}>{status}</p>
+      <TableContainer>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Date</TableHead>
+              <TableHead>Roommate</TableHead>
+              <TableHead className="text-right">Amount</TableHead>
+              <TableHead>Meter</TableHead>
+              <TableHead>Notes</TableHead>
+              <TableHead className="text-center">Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {recharges.map((r) =>
               isEditing(r.id) ? (
-                <tr key={r.id} className="bg-indigo-50/50">
-                  <td>
-                    <input
+                <TableRow key={r.id} className="bg-accent/50">
+                  <TableCell>
+                    <Input
                       type="date"
                       disabled={loading}
                       aria-label="Payment date"
                       value={editing.date}
                       onChange={(e) => setEditing({ ...editing, date: e.target.value })}
                     />
-                  </td>
-                  <td>
-                    <select
+                  </TableCell>
+                  <TableCell>
+                    <Select
                       disabled={loading}
                       aria-label="Roommate"
                       value={editing.roommate_id}
-                      onChange={(e) => setEditing({ ...editing, roommate_id: e.target.value })}
-                    >
-                      <option value="" disabled>
-                        Select
-                      </option>
-                      {editable.map((rm) => (
-                        <option key={rm.id} value={rm.id}>
-                          {rm.name}
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-                  <td>
-                    <input
+                      className="w-36"
+                      options={roommateOptions}
+                      onValueChange={(roommate_id) => setEditing((prev) => ({ ...prev, roommate_id }))}
+                    />
+                  </TableCell>
+                  <TableCell>
+                    <Input
                       type="number"
                       inputMode="decimal"
-                      aria-label="Amount (?)"
+                      aria-label="Amount (₹)"
                       disabled={loading}
                       step="0.01"
                       min="0"
@@ -149,23 +155,19 @@ function RechargesTable({ recharges, roommates, month, onSave, onDelete, loading
                       onChange={(e) => setEditing({ ...editing, amount: e.target.value })}
                       className="w-28 text-right"
                     />
-                  </td>
-                  <td>
-                    <select
+                  </TableCell>
+                  <TableCell>
+                    <Select
                       aria-label="Meter"
                       disabled={loading}
                       value={editing.meter || 'main'}
-                      onChange={(e) => setEditing({ ...editing, meter: e.target.value })}
-                    >
-                      {METERS.map(([key, label]) => (
-                        <option key={key} value={key}>
-                          {label}
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-                  <td>
-                    <input
+                      className="w-28"
+                      options={meterOptions}
+                      onValueChange={(meter) => setEditing((prev) => ({ ...prev, meter }))}
+                    />
+                  </TableCell>
+                  <TableCell>
+                    <Input
                       type="text"
                       aria-label="Payment notes"
                       disabled={loading}
@@ -173,57 +175,56 @@ function RechargesTable({ recharges, roommates, month, onSave, onDelete, loading
                       onChange={(e) => setEditing({ ...editing, notes: e.target.value })}
                       className="w-full"
                     />
-                  </td>
-                  <td className="text-center">
-                    <button onClick={commitEdit} disabled={loading} className="btn-primary mr-2 min-h-11 text-xs">
+                  </TableCell>
+                  <TableCell className="text-center">
+                    <Button size="sm" onClick={commitEdit} disabled={loading} className="mr-2">
                       Save
-                    </button>
-                    <button onClick={cancelEdit} disabled={loading} className="btn-secondary min-h-11 text-xs">
+                    </Button>
+                    <Button variant="secondary" size="sm" onClick={cancelEdit} disabled={loading}>
                       Cancel
-                    </button>
-                  </td>
-                </tr>
+                    </Button>
+                  </TableCell>
+                </TableRow>
               ) : (
-                <tr key={r.id}>
-                  <td>{r.date}</td>
-                  <td className="font-medium">{roommateName(r.roommate_id)}</td>
-                  <td className="text-right tabular-nums">
+                <TableRow key={r.id}>
+                  <TableCell className="whitespace-nowrap">{r.date}</TableCell>
+                  <TableCell className="font-medium"><TableLabel>{roommateName(r.roommate_id)}</TableLabel></TableCell>
+                  <TableCell className="text-right tabular-nums">
                     {formatMoney(r.amount)}
-                  </td>
-                  <td>
+                  </TableCell>
+                  <TableCell>
                     <MeterBadge meter={r.meter} />
-                  </td>
-                  <td className="text-slate-500">{r.notes || '-'}</td>
-                  <td className="text-center">
+                  </TableCell>
+                  <TableCell className="min-w-28 text-muted-foreground [overflow-wrap:anywhere]">{r.notes || '-'}</TableCell>
+                  <TableCell className="text-center">
                     {canEdit(r.roommate_id) && (
                       <>
-                        <button
+                        <Button variant="secondary" size="sm"
                           onClick={() => startEdit(r)}
                           disabled={loading}
-                          className="btn-secondary mr-2 text-xs"
+                          className="mr-2"
                         >
                           Edit
-                        </button>
-                        <button
+                        </Button>
+                        <Button variant="destructive" size="sm"
                           onClick={() => onDelete(r.id)}
                           disabled={loading}
-                          className="btn-danger text-xs"
                         >
                           Delete
-                        </button>
+                        </Button>
                       </>
                     )}
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               )
             )}
 
             {recharges.length === 0 && (
-              <tr><td colSpan={6} className="text-center">No payments for this month.</td></tr>
+              <TableRow><TableCell colSpan={6} className="text-center">No payments for this month.</TableCell></TableRow>
             )}
-          </tbody>
-        </table>
-      </div>
+          </TableBody>
+        </Table>
+      </TableContainer>
     </div>
   );
 }

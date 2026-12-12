@@ -1,3 +1,4 @@
+import { Button } from '@/components/ui';
 import { Capacitor } from '@capacitor/core';
 import { useEffect, useState } from 'react';
 import { APP_VERSION, LATEST_APK_URL, checkForUpdate } from '../appUpdate';
@@ -30,26 +31,26 @@ function UpdateBanner({ enabled = Capacitor.isNativePlatform() && !import.meta.e
   };
 
   return (
-    <div className="bg-indigo-600 px-4 py-2 text-sm text-white md:px-6 lg:px-8" role="status">
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
+    <div className="bg-primary px-4 py-2 text-sm text-primary-foreground md:px-6 lg:px-8" role="status">
+      <div className="mx-auto flex max-w-app flex-wrap items-center justify-between gap-2">
         <span>
           <span className="font-semibold">Update available: v{update.version}</span>
           <span className="opacity-80"> (you have v{APP_VERSION})</span>
         </span>
         <span className="flex gap-2">
-          <button
+          <Button variant="ghost"
             onClick={download}
             disabled={opening}
-            className="min-h-11 min-w-11 bg-white px-3 text-sm font-semibold text-indigo-700 hover:bg-indigo-50"
+            className="min-w-11 bg-card px-3 text-sm font-semibold text-primary hover:bg-accent"
           >
             {opening ? 'Opening…' : 'Update'}
-          </button>
-          <button
+          </Button>
+          <Button variant="ghost"
             onClick={() => setUpdate(null)}
-            className="min-h-11 min-w-11 px-3 text-sm text-white/90 underline hover:text-white"
+            className="min-w-11 px-3 text-primary-foreground underline hover:bg-primary-foreground/10 hover:text-primary-foreground focus-visible:ring-primary-foreground focus-visible:ring-offset-primary"
           >
             Later
-          </button>
+          </Button>
         </span>
       </div>
     </div>

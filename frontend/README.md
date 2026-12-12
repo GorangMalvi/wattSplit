@@ -55,7 +55,7 @@ frontend/
 │   │   ├── ReadingsTable.jsx
 │   │   ├── RechargesTable.jsx
 │   │   └── SummaryCard.jsx
-│   ├── index.css             # Tailwind directives + custom component classes
+│   ├── index.css             # Tailwind directives and base styles
 │   └── main.jsx
 ├── index.html
 ├── package.json
@@ -63,3 +63,28 @@ frontend/
 ├── tailwind.config.js
 └── vite.config.js
 ```
+
+## Shared UI
+
+- `public/theme.css` defines the design tokens for the React app and standalone pages. Use semantic utilities such as `bg-card`, `text-muted-foreground`, and `min-h-control`. Tailwind maps them to those tokens.
+- Import atoms from `@/components/ui` and molecules from `@/components/molecules`. Set variants where you use them, and edit an atom when the change should apply across the app.
+- `renderPrimitive` applies shared styles and native props. With `asChild`, a single child keeps its HTML element, events, and ref. Its utility classes can override the atom's defaults.
+- Molecules such as `FormField` and `Feedback` compose these atoms. `FormField` links its label and descriptions to the control you pass in, while the control keeps its own input props and handlers.
+
+```jsx
+import { Button, Card, Input } from '@/components/ui';
+import { FormField } from '@/components/molecules';
+
+<Card asChild>
+  <section>
+    <FormField label="Email">
+      <Input type="email" autoComplete="email" />
+    </FormField>
+    <Button asChild variant="secondary">
+      <a href="/privacy.html">Privacy policy</a>
+    </Button>
+  </section>
+</Card>
+```
+
+For another React project, reuse the atoms, molecules, and theme mapping together. Change the CSS token values to apply that project's brand.

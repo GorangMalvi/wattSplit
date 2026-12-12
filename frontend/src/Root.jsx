@@ -1,3 +1,4 @@
+import { Feedback } from '@/components/molecules';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { acceptInvite, getHouseholds, lookupInvite } from './api';
 import AccountPage from './components/AccountPage';
@@ -87,23 +88,16 @@ function CenteredMessage({ children }) {
 
 function Notice({ notice, onClose }) {
   if (!notice) return null;
-  const tone =
-    notice.tone === 'success'
-      ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-      : 'border-rose-200 bg-rose-50 text-rose-800';
   return (
     <div className="px-4 pt-3 md:px-6 lg:px-8">
-      <div
-        className={`mx-auto flex max-w-7xl items-center justify-between gap-3 rounded-lg border px-4 py-2 text-sm ${tone}`}
+      <Feedback
+        className="mx-auto max-w-app"
+        variant={notice.tone === 'success' ? 'success' : 'destructive'}
+        onRetry={notice.retry}
+        onDismiss={onClose}
       >
-        <span role={notice.tone === 'success' ? 'status' : 'alert'}>{notice.text}</span>
-        {notice.retry && (
-          <button onClick={notice.retry} className="btn-secondary min-h-11">Retry</button>
-        )}
-        <button onClick={onClose} className="min-h-11 px-2 text-xs underline">
-          Dismiss
-        </button>
-      </div>
+        {notice.text}
+      </Feedback>
     </div>
   );
 }
@@ -115,7 +109,6 @@ function Root() {
   const [activeId, setActiveId] = useState(null);
   const [addingHousehold, setAddingHousehold] = useState(false);
   const [showAccount, setShowAccount] = useState(false);
-  const [copied, setCopied] = useState(false);
   const [error, setError] = useState(null);
   // Invite link: its code, who it's for (shown before sign-in), and the outcome.
   const [inviteCode, setInviteCode] = useState(takeInviteCode);
@@ -126,7 +119,6 @@ function Root() {
   const [householdAttempt, setHouseholdAttempt] = useState(0);
   const [loadedUser, setLoadedUser] = useState(null);
   const acceptance = useRef(null);
-  const copyTimer = useRef(null);
   const retryHouseholds = () => {
     setError(null);
     setHouseholdAttempt((attempt) => attempt + 1);
@@ -172,8 +164,6 @@ function Root() {
     });
     return () => data.subscription.unsubscribe();
   }, []);
-
-  useEffect(() => () => clearTimeout(copyTimer.current), []);
 
   const userId = session?.user?.id;
 
@@ -240,15 +230,10 @@ function Root() {
 
   const signOut = () => supabase.auth.signOut();
 
-  const copyInvite = async (code) => {
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopied(true);
-      clearTimeout(copyTimer.current);
-      copyTimer.current = setTimeout(() => setCopied(false), 1500);
-    } catch {
-      // Clipboard blocked: the code is visible on screen anyway.
-    }
+  const handleAccountDeleted = () => {
+    setShowAccount(false);
+    setNotice({ tone: 'success', text: 'Your account has been deleted.' });
+    signOut();
   };
 
   if (!supabaseConfigured) {
@@ -282,17 +267,14 @@ function Root() {
   if (showAccount) {
     return (
       <AccountPage
+        email={session.user.email}
         onBack={() => setShowAccount(false)}
-        onDeleted={() => {
-          setShowAccount(false);
-          setNotice({ tone: 'success', text: 'Your account has been deleted.' });
-          signOut();
-        }}
+        onDeleted={handleAccountDeleted}
       />
     );
   }
 
-  const active = households.find((h) => h.id === activeId);
+  const active = households.find((h) => h.id === activeId) ?? households[0];
 
   if (!active || addingHousehold) {
     return (
@@ -309,63 +291,23 @@ function Root() {
   }
 
   return (
-    <>
-      <div className="border-b border-slate-200 bg-white px-4 py-3 md:px-6 lg:px-8">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="text-lg font-bold text-indigo-600">wattSplit</span>
-            <select
-              aria-label="Household"
-              value={active.id}
-              onChange={(e) =>
-                e.target.value === '__add__'
-                  ? setAddingHousehold(true)
-                  : selectHousehold(e.target.value)
-              }
-            >
-              {households.map((h) => (
-                <option key={h.id} value={h.id}>
-                  {h.name}
-                </option>
-              ))}
-              <option value="__add__">+ Create or join another…</option>
-            </select>
-            <button
-              onClick={() => copyInvite(active.invite_code)}
-              className="btn-secondary"
-              title="Share this code so flatmates can join"
-            >
-              Invite code: <span className="font-mono tracking-widest">{active.invite_code}</span>
-              {copied && <span className="ml-2 text-emerald-600">Copied</span>}
-            </button>
-          </div>
-          <div className="flex items-center gap-3">
-            <span className="text-sm text-slate-500">{session.user.email}</span>
-            <button onClick={() => setShowAccount(true)} className="btn-secondary">
-              Account
-            </button>
-            <button onClick={signOut} className="btn-secondary">
-              Sign out
-            </button>
-          </div>
-        </div>
-      </div>
-      <Notice notice={notice} onClose={() => setNotice(null)} />
-      <Suspense fallback={<LoadingSpinner />}>
-        <App
-          key={`${userId}:${active.id}`}
-          userId={userId}
-          household={active}
-          onHouseholdDeleted={() => {
-            const rest = households.filter((h) => h.id !== active.id);
-            setHouseholds(rest);
-            setNotice({ tone: 'success', text: `Deleted "${active.name}".` });
-            if (rest.length > 0) selectHousehold(rest[0].id);
-            else setActiveId(null);
-          }}
-        />
-      </Suspense>
-    </>
+    <Suspense fallback={<LoadingSpinner />}>
+      <App
+        key={`${userId}:${active.id}`}
+        userId={userId}
+        household={active}
+        households={households}
+        onHouseholdChange={(id) => id === '__add__' ? setAddingHousehold(true) : selectHousehold(id)}
+        email={session.user.email}
+        onSignOut={signOut}
+        onAccountDeleted={handleAccountDeleted}
+        notice={<Notice notice={notice} onClose={() => setNotice(null)} />}
+        onHouseholdDeleted={() => {
+          setHouseholds((current) => current.filter((h) => h.id !== active.id));
+          setNotice({ tone: 'success', text: `Deleted "${active.name}".` });
+        }}
+      />
+    </Suspense>
   );
 }
 

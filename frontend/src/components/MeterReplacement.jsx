@@ -1,3 +1,4 @@
+import { Button, Input, Label } from '@/components/ui';
 import { useState } from 'react';
 import { formatNumber } from '../format';
 
@@ -28,17 +29,17 @@ function MeterReplacement({ name, previous, current, start, oldFinal, typedEnd, 
         isNew: replaced && start === 0,
       });
     return (
-      <div className="text-xs text-slate-500">
+      <div className="text-xs text-muted-foreground">
         {replaced && `Meter replaced: old ended ${formatNumber(oldFinal)}, new started ${formatNumber(start)} · `}
-        <button
+        <Button variant="ghost" size="sm"
           type="button"
           onClick={open}
           disabled={disabled}
           aria-label={replaced ? `Edit ${name} meter replacement` : `${name} meter replaced`}
-          className="px-0 py-1 text-xs text-indigo-600 underline"
+          className="px-0 py-1 text-primary underline"
         >
           {replaced ? 'Edit' : 'Meter replaced?'}
-        </button>
+        </Button>
       </div>
     );
   }
@@ -58,9 +59,9 @@ function MeterReplacement({ name, previous, current, start, oldFinal, typedEnd, 
     if (await onSave(fields)) setDraft(null);
   };
   const field = (key, label) => (
-    <label className="flex items-center justify-between gap-2 text-xs text-slate-600">
+    <Label className="flex items-center justify-between gap-2">
       {label}
-      <input
+      <Input
         type="number"
         inputMode="decimal"
         step="0.01"
@@ -70,33 +71,33 @@ function MeterReplacement({ name, previous, current, start, oldFinal, typedEnd, 
         onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
         className="w-28 text-right"
       />
-    </label>
+    </Label>
   );
 
   return (
-    <div className="w-full max-w-xs space-y-2 rounded-md border border-slate-200 bg-slate-50 p-3 text-left">
-      <p className="text-xs font-semibold text-slate-700">Meter replaced this month</p>
+    <div className="w-full max-w-xs space-y-2 rounded-md border border-border bg-background p-3 text-left">
+      <p className="text-xs font-semibold text-foreground">Meter replaced this month</p>
       {field('oldLast', 'Old meter, last reading')}
       {field('newStart', 'New meter, start')}
       {field('end', 'New meter, month end')}
       {newStart === 0 && (
-        <label className="flex items-center gap-2 text-xs text-amber-700">
-          <input type="checkbox" checked={draft.isNew} onChange={(e) => setDraft({ ...draft, isNew: e.target.checked })} />
+        <Label className="flex items-center gap-2 text-warning">
+          <Input type="checkbox" checked={draft.isNew} onChange={(e) => setDraft({ ...draft, isNew: e.target.checked })} />
           The new meter really starts at 0
-        </label>
+        </Label>
       )}
       {problem ? (
-        <p className="text-xs text-rose-600">{problem}</p>
+        <p className="text-xs text-destructive">{problem}</p>
       ) : (
         filled && (
-          <p className="text-xs text-slate-600">
+          <p className="text-xs text-muted-foreground">
             {formatNumber(oldLast - previous)} on the old meter + {formatNumber(end - newStart)} on the new one ={' '}
             <span className="font-semibold">{formatNumber(oldLast - previous + end - newStart)} units</span>
           </p>
         )
       )}
       <div className="flex flex-wrap gap-2">
-        <button
+        <Button size="sm"
           type="button"
           disabled={disabled || !ready}
           onClick={() =>
@@ -107,24 +108,22 @@ function MeterReplacement({ name, previous, current, start, oldFinal, typedEnd, 
               ...(newStart === 0 && { new_meter: true }),
             })
           }
-          className="btn-primary text-xs"
         >
           Save replacement
-        </button>
+        </Button>
         {replaced && (
-          <button
+          <Button variant="destructive" size="sm"
             type="button"
             disabled={disabled}
             // The new meter's reading means nothing on the old one, so it's cleared when it's lower.
             onClick={() => save({ old_meter_final: null, ...(current < previous && { current_reading: null }) })}
-            className="btn-danger text-xs"
           >
             It wasn&apos;t replaced
-          </button>
+          </Button>
         )}
-        <button type="button" onClick={() => setDraft(null)} className="btn-secondary text-xs">
+        <Button variant="secondary" size="sm" type="button" onClick={() => setDraft(null)}>
           Back
-        </button>
+        </Button>
       </div>
     </div>
   );

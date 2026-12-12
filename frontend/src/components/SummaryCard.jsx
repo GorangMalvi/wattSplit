@@ -1,12 +1,14 @@
+import { Card } from '@/components/ui';
+
 function SummaryCard({ label, value, subtext }) {
   return (
-    <div className="card flex flex-col">
-      <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+    <Card className="flex flex-col">
+      <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
         {label}
       </span>
-      <span className="mt-1 text-2xl font-bold text-slate-900">{value}</span>
-      {subtext && <span className="mt-1 text-xs text-slate-500">{subtext}</span>}
-    </div>
+      <span className="mt-1 text-2xl font-bold text-foreground">{value}</span>
+      {subtext && <span className="mt-1 text-xs text-muted-foreground">{subtext}</span>}
+    </Card>
   );
 }
 

@@ -1,3 +1,4 @@
+import { Badge, Button, Card, Input, Label } from '@/components/ui';
 import { useRef, useState } from 'react';
 import { useHouseholdApi } from '../householdApi';
 import { formatMoney, formatMonth, today } from '../format';
@@ -13,21 +14,17 @@ import ErrorAlert from './ErrorAlert';
 const RECENT = 3; // finished payments shown without expanding
 
 const STATUS = {
-  verifying: ['In verification', 'bg-amber-100 text-amber-800'],
-  received: ['Received', 'bg-emerald-100 text-emerald-800'],
-  not_received: ['Not received', 'bg-rose-100 text-rose-700'],
-  cancelled: ['Cancelled', 'bg-slate-100 text-slate-600'],
-  undone: ['Undone', 'bg-slate-100 text-slate-600'],
-  undo: ['Undo requested', 'bg-amber-100 text-amber-800'],
+  verifying: ['In verification', 'warning'],
+  received: ['Received', 'success'],
+  not_received: ['Not received', 'destructive'],
+  cancelled: ['Cancelled', 'secondary'],
+  undone: ['Undone', 'secondary'],
+  undo: ['Undo requested', 'warning'],
 };
 
 function StatusBadge({ status }) {
-  const [label, tone] = STATUS[status];
-  return (
-    <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold uppercase tracking-wide ${tone}`}>
-      {label}
-    </span>
-  );
+  const [label, variant] = STATUS[status];
+  return <Badge variant={variant}>{label}</Badge>;
 }
 
 function paymentTitle(s, myId) {
@@ -74,15 +71,16 @@ function Payment({ settlement: s, myId, saving, onAction }) {
   const act = async (action) => {
     if (await onAction(s.id, action, action === 'not_received' ? reason.trim() : undefined)) setAsking(null);
   };
-  const button = (action, label, tone = 'btn-secondary', confirmFirst = true) =>
+  const button = (action, label, variant = 'secondary', confirmFirst = true) =>
     can(action) && (
-      <button
+      <Button
         onClick={() => (confirmFirst ? setAsking(action) : act(action))}
         disabled={saving}
-        className={`${tone} text-xs`}
+        size="sm"
+        variant={variant}
       >
         {label}
-      </button>
+      </Button>
     );
   const confirmations = {
     received: [`Did ${formatMoney(s.amount)} reach you?`, 'Yes, received'],
@@ -93,10 +91,10 @@ function Payment({ settlement: s, myId, saving, onAction }) {
   return (
     <li className="py-3" data-testid="settlement">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-sm font-semibold text-slate-900">{paymentTitle(s, myId)}</span>
+        <span className="text-sm font-semibold text-foreground">{paymentTitle(s, myId)}</span>
         <StatusBadge status={s.undo_side ? 'undo' : s.status} />
       </div>
-      <p className="mt-1 break-words text-xs text-slate-500">
+      <p className="mt-1 break-words text-xs text-muted-foreground">
         {s.date}
         {detail && ` · ${detail}`}
       </p>
@@ -109,7 +107,7 @@ function Payment({ settlement: s, myId, saving, onAction }) {
             act('not_received');
           }}
         >
-          <input
+          <Input
             aria-label="Reason it wasn't received"
             placeholder="Why? e.g. nothing in my bank"
             maxLength={200}
@@ -118,33 +116,33 @@ function Payment({ settlement: s, myId, saving, onAction }) {
             onChange={(e) => setReason(e.target.value)}
             className="min-w-0 flex-1"
           />
-          <button type="submit" disabled={saving || !reason.trim()} className="btn-danger text-xs">
+          <Button variant="destructive" size="sm" type="submit" disabled={saving || !reason.trim()}>
             Send
-          </button>
-          <button type="button" onClick={() => setAsking(null)} className="btn-secondary text-xs">
+          </Button>
+          <Button variant="secondary" size="sm" type="button" onClick={() => setAsking(null)}>
             Back
-          </button>
+          </Button>
         </form>
       ) : asking && can(asking) ? (
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <span className="text-xs text-slate-600">{confirmations[asking][0]}</span>
-          <button onClick={() => act(asking)} disabled={saving} className="btn-primary text-xs">
+          <span className="text-xs text-muted-foreground">{confirmations[asking][0]}</span>
+          <Button size="sm" onClick={() => act(asking)} disabled={saving}>
             {confirmations[asking][1]}
-          </button>
-          <button onClick={() => setAsking(null)} className="btn-secondary text-xs">
+          </Button>
+          <Button variant="secondary" size="sm" onClick={() => setAsking(null)}>
             Back
-          </button>
+          </Button>
         </div>
       ) : (
         s.actions.length > 0 && (
           <div className="mt-2 flex flex-wrap gap-2">
-            {button('received', 'Mark received', 'btn-primary')}
-            {button('not_received', 'Not received', 'btn-danger')}
+            {button('received', 'Mark received', 'default')}
+            {button('not_received', 'Not received', 'destructive')}
             {button('cancel', 'Cancel')}
             {button('request_undo', 'Undo')}
-            {button('agree_undo', 'Agree to undo', 'btn-danger', false)}
-            {button('decline_undo', 'Keep it received', 'btn-secondary', false)}
-            {button('withdraw_undo', 'Withdraw request', 'btn-secondary', false)}
+            {button('agree_undo', 'Agree to undo', 'destructive', false)}
+            {button('decline_undo', 'Keep it received', 'secondary', false)}
+            {button('withdraw_undo', 'Withdraw request', 'secondary', false)}
           </div>
         )
       )}
@@ -169,25 +167,25 @@ function Transfer({ transfer: t, myId, isOwner, hasWaiting, saving, onSend }) {
   return (
     <li className="py-3" data-testid="transfer">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <span className="text-sm text-slate-700">
-          <span className="font-semibold text-slate-900">{payer ? 'You' : t.from_roommate}</span>
+        <span className="text-sm text-foreground">
+          <span className="font-semibold text-foreground">{payer ? 'You' : t.from_roommate}</span>
           {payer ? ' pay ' : ' pays '}
-          <span className="font-semibold text-slate-900">{receiver ? 'you' : t.to_roommate}</span>
+          <span className="font-semibold text-foreground">{receiver ? 'you' : t.to_roommate}</span>
         </span>
         <span className="flex items-center gap-3">
-          <span className="font-semibold tabular-nums text-slate-900">{formatMoney(t.amount)}</span>
+          <span className="font-semibold tabular-nums text-foreground">{formatMoney(t.amount)}</span>
           {canEnter && amount === null && (
-            <button onClick={() => setAmount(String(t.amount))} className="btn-primary text-xs">
+            <Button size="sm" onClick={() => setAmount(String(t.amount))}>
               {label}
-            </button>
+            </Button>
           )}
         </span>
       </div>
       {canEnter && amount !== null && (
         <form onSubmit={submit} className="mt-2 flex flex-wrap items-center gap-2">
-          <label className="flex items-center gap-2 text-xs text-slate-600">
+          <Label className="flex items-center gap-2">
             Amount (₹)
-            <input
+            <Input
               aria-label="Amount paid"
               type="number"
               inputMode="decimal"
@@ -198,14 +196,14 @@ function Transfer({ transfer: t, myId, isOwner, hasWaiting, saving, onSend }) {
               onChange={(e) => setAmount(e.target.value)}
               className="w-32 text-right"
             />
-          </label>
-          <button type="submit" disabled={saving || !(parseFloat(amount) > 0)} className="btn-primary text-xs">
+          </Label>
+          <Button size="sm" type="submit" disabled={saving || !(parseFloat(amount) > 0)}>
             {receiver ? 'Record as received' : 'Send for verification'}
-          </button>
-          <button type="button" onClick={() => setAmount(null)} className="btn-secondary text-xs">
+          </Button>
+          <Button variant="secondary" size="sm" type="button" onClick={() => setAmount(null)}>
             Back
-          </button>
-          <p className="w-full text-xs text-slate-500">
+          </Button>
+          <p className="w-full text-xs text-muted-foreground">
             {receiver
               ? 'You got the money, so it’s settled straight away.'
               : `It counts once ${t.to_roommate} marks it received. Enter less if it was a part payment.`}
@@ -219,7 +217,7 @@ function Transfer({ transfer: t, myId, isOwner, hasWaiting, saving, onSend }) {
 function PlanNotes({ plan }) {
   return (
     <>
-      <p className="mb-4 mt-1 text-sm text-slate-500">
+      <p className="mb-4 mt-1 text-sm text-muted-foreground">
         Pay each other back so that everyone ends up even
         {plan.through_month ? `, for the bills up to ${formatMonth(plan.through_month)}` : ''}.
         {plan.meter_balance > 0 && (
@@ -239,7 +237,7 @@ function PlanNotes({ plan }) {
       </p>
 
       {plan.waiting_for.length > 0 && (
-        <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+        <div className="mb-4 rounded-md border border-warning/25 bg-warning/5 px-3 py-2 text-sm text-warning">
           {plan.through_month ? 'Later months aren’t included yet:' : 'Settle up can’t open yet:'}
           <ul className="mt-1 list-disc pl-5">
             {plan.waiting_for.map((w) => (
@@ -255,7 +253,7 @@ function PlanNotes({ plan }) {
       )}
 
       {plan.future_payments.length > 0 && (
-        <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+        <div className="mb-4 rounded-md border border-warning/25 bg-warning/5 px-3 py-2 text-sm text-warning">
           These payments are dated after today, so the date is probably wrong. Check them under Recharges /
           Payments:
           <ul className="mt-1 list-disc pl-5">
@@ -270,7 +268,7 @@ function PlanNotes({ plan }) {
       )}
 
       {Math.abs(plan.unpaid_total) >= 0.01 && (
-        <p className="mb-4 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600">
+        <p className="mb-4 rounded-md border border-border bg-background px-3 py-2 text-sm text-muted-foreground">
           {plan.unpaid_total > 0 ? (
             <>
               <span className="font-medium">{formatMoney(plan.unpaid_total)}</span> of electricity has no
@@ -298,10 +296,10 @@ function Owed({ plan, myId, personal }) {
     (p) => p.balance >= 0.02 && (personal ? p.roommate_id === myId : p.waiting_out > 0)
   );
   return debtors.map((p) => (
-    <p key={p.roommate_id} className="mb-2 text-sm font-medium text-slate-900" data-testid="owed">
+    <p key={p.roommate_id} className="mb-2 text-sm font-medium text-foreground" data-testid="owed">
       {p.roommate_id === myId ? 'You owe' : `${p.name} owes`} {formatMoney(p.balance)}
       {p.waiting_out > 0 && (
-        <span className="font-normal text-amber-700"> ({formatMoney(p.waiting_out)} waiting)</span>
+        <span className="font-normal text-warning"> ({formatMoney(p.waiting_out)} waiting)</span>
       )}
     </p>
   ));
@@ -344,11 +342,11 @@ function SettleUpCard({ plan, pending, stale, myId, isOwner = false, personal = 
     );
   const respond = (id, action, reason) => change(() => respondSettlement(id, action, reason));
 
-  if (!plan) return pending ? <div className="card" role="status">Loading settlement plan…</div> : null;
+  if (!plan) return pending ? <Card role="status">Loading settlement plan…</Card> : null;
   // The web app deploys faster than the backend: an older one has no verification.
   if (!plan.positions || !plan.waiting_for) {
     return (
-      <div className="card text-sm text-slate-500">Settle up is being updated. Check back in a few minutes.</div>
+      <Card className="text-sm text-muted-foreground">Settle up is being updated. Check back in a few minutes.</Card>
     );
   }
 
@@ -367,8 +365,8 @@ function SettleUpCard({ plan, pending, stale, myId, isOwner = false, personal = 
     );
 
   return (
-    <div className="card" data-testid={personal ? 'my-settle-up' : 'settle-up'}>
-      <h2 className="text-lg font-semibold text-slate-900">Settle up</h2>
+    <Card data-testid={personal ? 'my-settle-up' : 'settle-up'}>
+      <h2 className="text-lg font-semibold text-foreground">Settle up</h2>
       <PlanNotes plan={plan} />
       {error && (
         <div className="mb-3">
@@ -378,7 +376,7 @@ function SettleUpCard({ plan, pending, stale, myId, isOwner = false, personal = 
       <Owed plan={plan} myId={myId} personal={personal} />
 
       {open.length > 0 && (
-        <ul className="mb-3 divide-y divide-amber-200 rounded-md border border-amber-200 bg-amber-50/50 px-3">
+        <ul className="mb-3 divide-y divide-warning/25 rounded-md border border-warning/25 bg-warning/5 px-3">
           {open.map((s) => (
             <Payment key={s.id} settlement={s} myId={myId} saving={actionDisabled} onAction={respond} />
           ))}
@@ -386,7 +384,7 @@ function SettleUpCard({ plan, pending, stale, myId, isOwner = false, personal = 
       )}
 
       {transfers.length > 0 ? (
-        <ul className="divide-y divide-slate-200">
+        <ul className="divide-y divide-border">
           {transfers.map((t) => (
             <Transfer
               key={`${t.from_roommate_id}-${t.to_roommate_id}`}
@@ -403,7 +401,7 @@ function SettleUpCard({ plan, pending, stale, myId, isOwner = false, personal = 
         plan.through_month &&
         open.length === 0 &&
         plan.waiting_for.length === 0 && (
-          <p className="text-sm font-medium text-emerald-700">
+          <p className="text-sm font-medium text-success">
             {personal ? 'You’re settled up.' : 'Everyone is settled up.'}
           </p>
         )
@@ -411,19 +409,19 @@ function SettleUpCard({ plan, pending, stale, myId, isOwner = false, personal = 
 
       {closed.length > 0 && (
         <div className="mt-5">
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Payment history</h3>
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Payment history</h3>
           {/* The latest always show, so one just answered doesn't seem to vanish. */}
-          <ul className="divide-y divide-slate-100">
+          <ul className="divide-y divide-border">
             {closed.slice(0, RECENT).map((s) => (
               <Payment key={s.id} settlement={s} myId={myId} saving={actionDisabled} onAction={respond} />
             ))}
           </ul>
           {closed.length > RECENT && (
             <details>
-              <summary className="cursor-pointer py-2 text-xs text-slate-500">
+              <summary className="cursor-pointer py-2 text-xs text-muted-foreground">
                 {closed.length - RECENT} older
               </summary>
-              <ul className="divide-y divide-slate-100">
+              <ul className="divide-y divide-border">
                 {closed.slice(RECENT).map((s) => (
                   <Payment key={s.id} settlement={s} myId={myId} saving={actionDisabled} onAction={respond} />
                 ))}
@@ -432,7 +430,7 @@ function SettleUpCard({ plan, pending, stale, myId, isOwner = false, personal = 
           )}
         </div>
       )}
-    </div>
+    </Card>
   );
 }
 

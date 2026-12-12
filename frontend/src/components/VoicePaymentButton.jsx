@@ -1,3 +1,4 @@
+import { Button } from '@/components/ui';
 import { useEffect, useRef, useState } from 'react';
 import { useHouseholdApi } from '../householdApi';
 import { today } from '../format';
@@ -136,35 +137,34 @@ function VoicePaymentButton({ onDraft, disabled }) {
   return (
     <div className="space-y-2">
       {state === 'recording' ? (
-        <div className="flex flex-wrap items-center gap-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2">
+        <div className="flex flex-wrap items-center gap-3 rounded-md border border-destructive/25 bg-destructive/5 px-3 py-2">
           <span className="relative flex h-3 w-3">
-            <span className="absolute inline-flex h-full w-full motion-safe:animate-ping rounded-full bg-rose-400 opacity-75" />
-            <span className="relative inline-flex h-3 w-3 rounded-full bg-rose-500" />
+            <span className="absolute inline-flex h-full w-full motion-safe:animate-ping rounded-full bg-destructive/60 opacity-75" />
+            <span className="relative inline-flex h-3 w-3 rounded-full bg-destructive" />
           </span>
-          <span className="text-sm font-medium text-rose-700 tabular-nums">
+          <span className="text-sm font-medium text-destructive tabular-nums">
             Listening… 0:{String(seconds).padStart(2, '0')}
           </span>
-          <button type="button" onClick={stop} className="btn-danger ml-auto">
+          <Button variant="destructive" type="button" onClick={stop} className="ml-auto">
             Stop
-          </button>
+          </Button>
         </div>
       ) : (
-        <button
+        <Button variant="secondary"
           type="button"
           onClick={start}
           disabled={disabled || state !== 'idle'}
-          className="btn-secondary inline-flex min-h-11 items-center gap-2"
         >
           <MicIcon className="h-4 w-4" />
           {state === 'sending' ? 'Understanding…' : 'Say it'}
-        </button>
+        </Button>
       )}
       {state === 'recording' && (
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-muted-foreground">
           e.g. “500 rupees yesterday, DG” or “kal dedh hazaar ka recharge kiya”
         </p>
       )}
-      {error && <p role="alert" className="text-sm text-rose-600">{error}</p>}
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     </div>
   );
 }

@@ -1,10 +1,13 @@
+import { ConfirmDialog } from '@/components/molecules';
+import { ActionMenu } from '@/components/molecules/action-menu';
+import { Button, Card, Skeleton } from '@/components/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { HouseholdApiProvider, useHouseholdApi } from './householdApi';
 import { formatMoney, formatMonth, formatNumber, meterBill } from './format';
 import MonthSelector from './components/MonthSelector';
 import NewMonthForm from './components/NewMonthForm';
 import MeterReportImport from './components/MeterReportImport';
-import MeterBalanceFields from './components/MeterBalanceFields';
+import MonthDetailsCard from './components/MonthDetailsCard';
 import RoommatesTable from './components/RoommatesTable';
 import SettleUpCard from './components/SettleUpCard';
 import SummaryCard from './components/SummaryCard';
@@ -16,6 +19,7 @@ import BalanceCard from './components/BalanceCard';
 import LoadingSpinner from './components/LoadingSpinner';
 import ErrorAlert from './components/ErrorAlert';
 import MyDashboard, { LinkRoommateCard } from './components/MyDashboard';
+import HouseholdNavigation from './components/HouseholdNavigation';
 
 // Mirrors calc._roommate_is_active on the backend.
 function isActiveIn(roommate, month) {
@@ -28,6 +32,10 @@ function isActiveIn(roommate, month) {
 
 // Last tab the user had open, so a page refresh returns to it.
 const VIEW_KEY = 'wattsplit.view';
+const DASHBOARD_VIEWS = [
+  ['mine', 'My dashboard'],
+  ['household', 'Household'],
+];
 
 function readStoredView() {
   try {
@@ -45,57 +53,6 @@ function storeView(view) {
   }
 }
 
-// Owner only: delete the whole household, after typing its name.
-function DeleteHouseholdCard({ household, onDeleted }) {
-  const { deleteHousehold } = useHouseholdApi();
-  const [name, setName] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
-  const matches = name.trim() === household.name.trim();
-
-  const remove = async (e) => {
-    e.preventDefault();
-    if (!matches) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await deleteHousehold(name.trim());
-      onDeleted();
-    } catch (err) {
-      setError(err.message);
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="card border-rose-200">
-      <h2 className="text-lg font-semibold text-rose-700">Delete household</h2>
-      <p className="mb-4 mt-1 text-sm text-slate-600">
-        Deletes <span className="font-semibold">{household.name}</span> for everyone: all its months, meter
-        readings, payments, roommates and members. This can&apos;t be undone.
-      </p>
-      {error && <ErrorAlert message={error} />}
-      <form onSubmit={remove} className="flex flex-wrap items-end gap-3">
-        <div className="flex flex-col gap-1">
-          <label htmlFor="delete-household-name" className="text-xs font-medium text-slate-500">
-            Type the household name to confirm
-          </label>
-          <input
-            id="delete-household-name"
-            placeholder={household.name}
-            autoComplete="off"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </div>
-        <button type="submit" disabled={!matches || busy} className="btn-danger">
-          {busy ? 'Deleting…' : 'Delete household'}
-        </button>
-      </form>
-    </div>
-  );
-}
-
 // household: the active household ({ id, name, … }); onHouseholdDeleted: after
 // the owner deletes it (Root then switches to another one).
 function App(props) {
@@ -108,21 +65,21 @@ function App(props) {
 
 function MonthSkeleton() {
   return (
-    <div className="card" role="status">
+    <Card role="status">
       <span className="sr-only">Loading billing month</span>
-      <div aria-hidden="true" className="space-y-3 motion-safe:animate-pulse">
+      <div className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-3">
-          {[1, 2, 3].map((item) => <div key={item} className="h-24 rounded-lg bg-slate-100" />)}
+          {[1, 2, 3].map((item) => <Skeleton key={item} className="h-24" />)}
         </div>
-        <div className="h-52 rounded-lg bg-slate-100" />
+        <Skeleton className="h-52" />
       </div>
-    </div>
+    </Card>
   );
 }
 
 const EMPTY_ROWS = [];
 
-function HouseholdDashboard({ household, onHouseholdDeleted }) {
+function HouseholdDashboard(navigation) {
   const {
     getMonths, getMonth, createMonth, updateMonth, getRoommates, createRoommate,
     updateRoommate, getCalculate, getSettleUp, getHistory, getRecharges, createRecharge,
@@ -147,19 +104,24 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
   const monthForm = monthReady ? { ...monthData, ...monthEdits } : null;
   const currentMonth = useRef('');
   const monthRequest = useRef(null);
+  const splitVersion = useRef(0);
   const balanceVersion = useRef(0);
   const inviteVersion = useRef(0);
   const mutationPending = useRef(false);
   const [saveStatus, setSaveStatus] = useState(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
+  const [roommateSaving, setRoommateSaving] = useState(false);
+  const [roommateError, setRoommateError] = useState(null);
   const [readingError, setReadingError] = useState(null); // shown by the readings, far below the top alert
   const [showNewMonth, setShowNewMonth] = useState(false);
   const [showImport, setShowImport] = useState(false);
+  const [showMonthDetails, setShowMonthDetails] = useState(false);
   // Signed-in user's role and linked roommate; 'mine' = personal dashboard.
   const [me, setMe] = useState(null);
   const [invites, setInvites] = useState([]); // owner: pending roommate invites
   const [view, setView] = useState(readStoredView);
+  const [page, setPage] = useState('dashboard');
   const currentView = useRef(view);
 
   const isOwner = me?.role === 'owner';
@@ -167,13 +129,11 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
   const showSettlementPlan = view === 'household' || Boolean(myRoommateId);
   const canEdit = (roommateId) => isOwner || roommateId === myRoommateId;
 
-  const selectedMonthDetails = useMemo(
-    () => months.find((m) => m.month === selectedMonth) || null,
-    [months, selectedMonth]
-  );
-
   const setLoadError = (key, err, retry) => {
-    setLoadErrors((prev) => ({ ...prev, [key]: err ? { message: err.message, retry } : null }));
+    setLoadErrors((prev) => {
+      if (!err && !prev[key]) return prev;
+      return { ...prev, [key]: err ? { message: err.message, retry } : null };
+    });
   };
 
   const loadInitial = async (isCurrent = () => true) => {
@@ -191,13 +151,16 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
   const selectMonth = (month) => {
     if (currentMonth.current === month) return;
     monthRequest.current?.abort();
+    splitVersion.current += 1;
     currentMonth.current = month;
     setMonthData(null);
     setMonthEdits({});
+    setShowMonthDetails(false);
     setCalcData(null);
     setRecharges([]);
     setMonthPending(false);
     setLoadError('month', null);
+    setLoadError('split', null);
     setSaveStatus(null);
     setReadingError(null);
     setConfirmDeleteMonth(false);
@@ -221,6 +184,21 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
     }
   };
 
+  const loadSplit = async (month, signal) => {
+    if (!month || currentMonth.current !== month) return;
+    const version = ++splitVersion.current;
+    const isCurrent = () => !signal?.aborted && splitVersion.current === version;
+    setLoadError('split', null);
+    try {
+      const split = await getCalculate(month, signal);
+      if (isCurrent()) setCalcData(split);
+    } catch (err) {
+      if (!isCurrent()) return;
+      if (err.status === 404) setCalcData(null);
+      else setLoadError('split', err, () => loadSplit(month));
+    }
+  };
+
   const loadMonthData = async (month, { quiet = false } = {}) => {
     if (!month || currentMonth.current !== month) return;
     monthRequest.current?.abort();
@@ -229,17 +207,13 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
     setMonthPending(!quiet);
     setLoadError('month', null);
     try {
-      const [details, split, payments] = await Promise.all([
+      const [details, payments] = await Promise.all([
         getMonth(month, request.signal),
-        getCalculate(month, request.signal).catch((err) => {
-          if (err.status === 404) return null;
-          throw err;
-        }),
         getRecharges(month, request.signal),
+        loadSplit(month, request.signal),
       ]);
       if (request.signal.aborted) return;
       setMonthData(details);
-      setCalcData(split);
       setRecharges(payments);
     } catch (err) {
       if (!request.signal.aborted) setLoadError('month', err, () => loadMonthData(month, { quiet }));
@@ -302,11 +276,11 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
   }, [view, showSettlementPlan]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (view !== 'household' || !isOwner) return;
+    if (page !== 'roommates' || !isOwner) return;
     let current = true;
     void loadInvites(() => current);
     return () => { current = false; };
-  }, [view, isOwner]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [page, isOwner]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (view !== 'household' || !selectedMonth) return;
@@ -325,8 +299,17 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
     storeView(next);
   };
 
+  const navigate = (destination) => {
+    if (DASHBOARD_VIEWS.some(([key]) => key === destination)) {
+      switchView(destination);
+      setPage('dashboard');
+    } else {
+      setPage(destination);
+    }
+  };
+
   const handleLinkChange = async (nextMe) => {
-    setMe(nextMe ?? { ...me, roommate: null });
+    setMe((current) => nextMe ?? (current && { ...current, roommate: null }));
     try {
       setRoommates(await getRoommates());
     } catch (err) {
@@ -335,22 +318,30 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
   };
 
   const handleUnlink = async (roommateId) => {
-    setSaving(true);
+    setRoommateSaving(true);
+    setRoommateError(null);
     try {
       await unlinkRoommate(roommateId);
       const [roommatesRes, meRes] = await Promise.all([getRoommates(), getMe()]);
       setRoommates(roommatesRes);
       setMe(meRes);
     } catch (err) {
-      setError(err.message);
+      setRoommateError(err.message);
     } finally {
-      setSaving(false);
+      setRoommateSaving(false);
     }
   };
 
   const handleMonthFieldChange = (field, value) => {
     setMonthEdits((prev) => ({ ...prev, [field]: value }));
     setSaveStatus(null);
+  };
+
+  const closeMonthDetails = () => {
+    setShowMonthDetails(false);
+    setMonthEdits({});
+    setSaveStatus((status) => status?.area === 'details' ? null : status);
+    monthActions.current?.focus();
   };
 
   const saveBilling = async (area, write, confirmation) => {
@@ -380,7 +371,7 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
   };
 
   const saveMonthDetails = () => {
-    if (!monthReady || loading || currentMonth.current !== selectedMonth) return;
+    if (!isOwner || !monthReady || loading || currentMonth.current !== selectedMonth) return;
     const optional = (value) => value === '' || value == null ? null : parseFloat(value);
     const payload = {
       main_start_reading: parseFloat(monthForm.main_start_reading) || 0,
@@ -452,11 +443,13 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
 
   const [confirmDeleteMonth, setConfirmDeleteMonth] = useState(false);
   const [deletingMonth, setDeletingMonth] = useState(false);
+  const [deleteMonthError, setDeleteMonthError] = useState(null);
+  const monthActions = useRef(null);
 
   const handleDeleteMonth = async () => {
     if (!monthReady || deletingMonth || saving) return;
     setDeletingMonth(true);
-    setError(null);
+    setDeleteMonthError(null);
     try {
       await deleteMonth(selectedMonth);
       setConfirmDeleteMonth(false);
@@ -464,7 +457,7 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
       setMonths((prev) => prev.filter((m) => m.month !== selectedMonth));
       await Promise.all([loadMonthList(), loadBalances()]);
     } catch (err) {
-      setError(err.message);
+      setDeleteMonthError(err.message);
     } finally {
       setDeletingMonth(false);
     }
@@ -499,7 +492,8 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
 
   // email: optional; when given the new roommate is invited straight away.
   const handleRoommateAdd = async (payload, email) => {
-    setSaving(true);
+    setRoommateSaving(true);
+    setRoommateError(null);
     try {
       const created = await createRoommate(payload);
       setRoommates((prev) => [...prev, created]);
@@ -508,57 +502,55 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
       await loadInvites();
       return { roommate: created, invite };
     } catch (err) {
-      setError(err.message);
+      setRoommateError(err.message);
       return null;
     } finally {
-      setSaving(false);
+      setRoommateSaving(false);
     }
   };
 
   const handleInvite = async (roommateId, email) => {
+    setRoommateError(null);
     try {
       const invite = await inviteRoommate(roommateId, email);
       await loadInvites();
       return invite;
     } catch (err) {
-      setError(err.message);
+      setRoommateError(err.message);
       return null;
     }
   };
 
   // Owner: hand the household over. Afterwards this login is a member.
   const handleMakeOwner = async (roommateId) => {
-    setSaving(true);
+    setRoommateSaving(true);
+    setRoommateError(null);
     try {
       await makeOwner(roommateId);
       setMe(await getMe());
     } catch (err) {
-      setError(err.message);
+      setRoommateError(err.message);
     } finally {
-      setSaving(false);
+      setRoommateSaving(false);
     }
   };
 
   const handleRevokeInvite = async (inviteId) => {
+    setRoommateError(null);
     try {
       await revokeInvite(inviteId);
       await loadInvites();
     } catch (err) {
-      setError(err.message);
+      setRoommateError(err.message);
     }
   };
 
   const handleRoommateUpdate = async (id, payload) => {
-    setSaving(true);
-    try {
-      const updated = await updateRoommate(id, payload);
-      setRoommates((prev) => prev.map((r) => (r.id === id ? updated : r)));
-      await refreshBilling();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setSaving(false);
-    }
+    const updated = await updateRoommate(id, payload);
+    setRoommates((prev) => prev.map((r) => (r.id === id ? updated : r)));
+    // Membership changes affect the split and balances, but leave the readings and payments intact.
+    if (currentView.current === 'household') void loadSplit(currentMonth.current);
+    if (showSettlementPlan && (!monthsLoaded || currentMonth.current)) void loadBalances();
   };
 
   // Prepaid meter balances entered for the selected month -> its bill (or null).
@@ -568,9 +560,6 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
     monthForm?.meter_closing_balance
   );
   const previousMonth = months.find((m) => m.month < selectedMonth);
-  const hasMeterBalances = ['meter_opening_balance', 'meter_recharge', 'meter_closing_balance'].some(
-    (f) => monthForm?.[f] !== null && monthForm?.[f] !== undefined && monthForm?.[f] !== ''
-  );
 
   // Before any sub-meter reading there's no split, but the month summary only
   // needs the main meter and bill (same formulas as calc._split_month).
@@ -651,102 +640,120 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
   }));
 
   return (
-    <div className="min-h-screen bg-slate-50 p-4 md:p-6 lg:p-8">
-      <div className="mx-auto max-w-7xl space-y-6">
-        {/* Header */}
-        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-          <div className="inline-flex self-start rounded-lg bg-slate-200/70 p-1" role="group" aria-label="Dashboard view">
-            {[
-              ['mine', 'My dashboard'],
-              ['household', 'Household'],
-            ].map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={view === key}
-                onClick={() => switchView(key)}
-                className="min-h-11 text-slate-600 aria-pressed:bg-white aria-pressed:text-slate-900 aria-pressed:shadow-sm"
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          {view === 'household' && (
-            <div className="flex flex-wrap items-center gap-3">
-              <MonthSelector months={months} selectedMonth={selectedMonth} onChange={selectMonth} />
-              {isOwner && (
-                <button
-                  onClick={() => setShowNewMonth(true)}
-                  disabled={!monthsLoaded || saving || deletingMonth || showNewMonth}
-                  className="btn-primary min-h-11"
-                >
-                  New month
-                </button>
+    <HouseholdNavigation
+      {...navigation}
+      me={me}
+      onUnlinked={() => handleLinkChange(null)}
+      page={page}
+      dashboardViews={DASHBOARD_VIEWS}
+      dashboardView={view}
+      onPageChange={navigate}
+      roommatesPage={(
+        <>
+          {roommateError && <ErrorAlert message={roommateError} />}
+          {loadErrors.startup && <ErrorAlert message={loadErrors.startup.message} onRetry={loadErrors.startup.retry} />}
+          {isOwner && loadErrors.invites && <ErrorAlert message={loadErrors.invites.message} onRetry={loadErrors.invites.retry} />}
+          {me ? (
+            <Card>
+              {isOwner || roommates.length > 0 ? (
+                <RoommatesTable
+                  roommates={roommates}
+                  onAdd={handleRoommateAdd}
+                  onUpdate={handleRoommateUpdate}
+                  onUnlink={handleUnlink}
+                  invites={invites}
+                  onInvite={isOwner ? handleInvite : undefined}
+                  onRevokeInvite={handleRevokeInvite}
+                  onMakeOwner={isOwner ? handleMakeOwner : undefined}
+                  myRoommateId={myRoommateId}
+                  readOnly={!isOwner}
+                  loading={roommateSaving}
+                />
+              ) : (
+                <p className="text-sm text-muted-foreground">No roommates yet.</p>
               )}
-              <details className="relative">
-                <summary className="flex min-h-11 cursor-pointer items-center rounded-md border bg-white px-3 text-sm">
-                  More actions <span aria-hidden="true" className="ml-2">?</span>
-                </summary>
-                <div className="absolute right-0 z-10 mt-2 grid w-48 gap-1 rounded-lg border bg-white p-2 shadow-lg">
-                  <button onClick={handleExport} disabled={!monthReady || loading} className="btn-secondary min-h-11">
-                    Export report
-                  </button>
-                  {isOwner && (
-                    <>
-                      <button
-                        onClick={(e) => {
-                          e.currentTarget.closest('details').open = false;
-                          setShowImport(true);
-                        }}
-                        disabled={!monthsLoaded || saving || deletingMonth || showImport}
-                        className="btn-secondary min-h-11"
-                      >
-                        Import meter report
-                      </button>
-                      <button
-                        onClick={(e) => {
-                          e.currentTarget.closest('details').open = false;
-                          setConfirmDeleteMonth(true);
-                        }}
-                        disabled={!monthReady || loading || saving || deletingMonth}
-                        className="btn-danger min-h-11"
-                      >
-                        Delete month
-                      </button>
-                    </>
-                  )}
-                </div>
-              </details>
-            </div>
-          )}
-        </div>
+            </Card>
+          ) : !loadErrors.startup && <LoadingSpinner />}
+        </>
+      )}
+    >
+      <div className="mx-auto max-w-app space-y-section">
+        {view === 'household' && (
+          <div role="group" aria-label="Billing month" className="grid grid-cols-2 items-center gap-2 sm:flex sm:gap-3">
+            <MonthSelector
+              months={months}
+              selectedMonth={selectedMonth}
+              onChange={selectMonth}
+              className="col-span-2"
+            />
+            {isOwner && (
+              <Button
+                onClick={() => setShowNewMonth(true)}
+                disabled={!monthsLoaded || saving || deletingMonth || showNewMonth}
+                className="whitespace-nowrap"
+              >
+                New month
+              </Button>
+            )}
+            <ActionMenu
+              label="More actions"
+              triggerRef={monthActions}
+              className={isOwner ? undefined : 'col-span-2'}
+              actions={[
+                {
+                  label: isOwner ? 'Edit month' : 'View month details',
+                  disabled: !monthReady || loading || showMonthDetails,
+                  onSelect: () => setShowMonthDetails(true),
+                },
+                { label: 'Export report', disabled: !monthReady || loading, onSelect: handleExport },
+                ...(isOwner ? [
+                  {
+                    label: 'Import meter report',
+                    disabled: !monthsLoaded || saving || deletingMonth || showImport,
+                    onSelect: () => setShowImport(true),
+                  },
+                  {
+                    label: 'Delete month',
+                    destructive: true,
+                    opensDialog: true,
+                    disabled: !monthReady || loading || saving || deletingMonth,
+                    onSelect: () => {
+                      setDeleteMonthError(null);
+                      setConfirmDeleteMonth(true);
+                    },
+                  },
+                ] : []),
+              ]}
+            />
+          </div>
+        )}
 
         {error && <ErrorAlert message={error} />}
-        {Object.entries(loadErrors).map(([key, failure]) => failure &&
+        {Object.entries(loadErrors).map(([key, failure]) => failure && key !== 'invites' &&
           (key === 'startup' || view === 'household' || key === 'balances') && (
             <ErrorAlert key={key} message={failure.message} onRetry={failure.retry} />
           )
         )}
 
-        {view === 'household' && confirmDeleteMonth && selectedMonth && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900">
-            <span>
-              Delete <span className="font-semibold">{formatMonth(selectedMonth)}</span> and its meter readings?
-              Payments stay (they belong to their dates).
-              {months.some((m) => m.month > selectedMonth) &&
-                (months.some((m) => m.month < selectedMonth)
-                  ? ' The month after it will then start from the readings of the month before it.'
-                  : ' The month after it keeps counting from the readings it starts from now.')}
-            </span>
-            <span className="flex gap-2">
-              <button onClick={handleDeleteMonth} disabled={deletingMonth || saving} className="btn-danger">
-                {deletingMonth ? 'Deleting…' : 'Delete month'}
-              </button>
-              <button onClick={() => setConfirmDeleteMonth(false)} className="btn-secondary">
-                Cancel
-              </button>
-            </span>
-          </div>
+        {view === 'household' && selectedMonth && (
+          <ConfirmDialog
+            open={confirmDeleteMonth}
+            onOpenChange={setConfirmDeleteMonth}
+            title={`Delete ${formatMonth(selectedMonth)}?`}
+            confirmLabel="Delete month"
+            pendingLabel="Deleting…"
+            pending={deletingMonth}
+            disabled={saving}
+            onConfirm={handleDeleteMonth}
+            error={deleteMonthError}
+            returnFocus={() => monthActions.current?.focus()}
+          >
+            This deletes the billing month and its meter readings. Payments stay with their dates.
+            {months.some((m) => m.month > selectedMonth) &&
+              (months.some((m) => m.month < selectedMonth)
+                ? ' The month after it will then start from the readings of the month before it.'
+                : ' The month after it keeps counting from the readings it starts from now.')}
+          </ConfirmDialog>
         )}
 
         {/* Stays mounted while on the Household tab, so coming back is instant. */}
@@ -754,14 +761,11 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
           <div hidden={view !== 'mine'}>
             <MyDashboard
               key={me.roommate.id}
-              active={view === 'mine'}
-              isOwner={isOwner}
+              active={view === 'mine' && page === 'dashboard'}
               settlementPlan={plan}
               settlementPending={balanceLoading}
               settlementStale={Boolean(loadErrors.balances)}
               onBalancesChanged={loadBalances}
-              roommates={roommates}
-              onLinkChange={handleLinkChange}
               voiceEnabled={Boolean(me.voice_enabled)}
             />
           </div>
@@ -793,36 +797,37 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
 
             {!monthsLoaded ? (
               !loadErrors.months && <LoadingSpinner />
-            ) : months.length === 0 ? (
-              <div className="card">
-                <h2 className="mb-1 text-lg font-semibold text-slate-900">Roommates</h2>
-                <p className="mb-4 text-sm text-slate-500">
-                  {isOwner
-                    ? 'Add everyone who shares the bill, then create your first month above.'
-                    : 'The household owner has not started a billing month yet.'}
+            ) : months.length === 0 ? !isOwner && (
+              <Card>
+                <p className="text-sm text-muted-foreground">
+                  The household owner has not started a billing month yet.
                 </p>
-                <RoommatesTable
-                  roommates={roommates}
-                  onAdd={handleRoommateAdd}
-                  onUpdate={handleRoommateUpdate}
-                  onUnlink={handleUnlink}
-                  invites={invites}
-                  onInvite={isOwner ? handleInvite : undefined}
-                  onRevokeInvite={handleRevokeInvite}
-                  onMakeOwner={isOwner ? handleMakeOwner : undefined}
-                  myRoommateId={myRoommateId}
-                  readOnly={!isOwner}
-                  loading={saving}
-                />
-              </div>
+              </Card>
             ) : (
               <>
                 {!monthReady ? (
                   !loadErrors.month && <MonthSkeleton />
                 ) : (
                   <>
+                    {showMonthDetails && (
+                      <MonthDetailsCard
+                        month={isOwner ? monthForm : monthData}
+                        isOwner={isOwner}
+                        meterTotal={monthMeterBill}
+                        openingHint={previousMonth?.meter_closing_balance != null
+                          ? `${formatMoney(previousMonth.meter_closing_balance)} was ${previousMonth.month}'s closing balance`
+                          : null}
+                        disabled={saving || loading || deletingMonth}
+                        saving={saving}
+                        closeLabel={isOwner && Object.keys(monthEdits).length > 0 ? 'Cancel' : 'Close'}
+                        onChange={handleMonthFieldChange}
+                        onSave={saveMonthDetails}
+                        onClose={closeMonthDetails}
+                        savedMessage={saveStatus?.area === 'details' ? saveStatus.message : ''}
+                      />
+                    )}
                     {summary.units_mismatch > 0 && (
-                      <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                      <div className="rounded-lg border border-warning/25 bg-warning/5 px-4 py-3 text-sm text-warning">
                         Roommates&apos; meters show{' '}
                         <span className="font-semibold">{formatNumber(summary.units_mismatch)} more units</span> than the
                         main meter, so the readings were probably taken on different dates. This month&apos;s bill is
@@ -874,111 +879,9 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
                       />
                     </div>
 
-                    {/* Month details form */}
-                    <div className="card">
-                      <h2 className="mb-4 text-lg font-semibold text-slate-900">Monthly Inputs</h2>
-                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
-                        <div className="flex flex-col gap-1">
-                          <label htmlFor="billing-month" className="text-sm font-medium text-slate-600">Month</label>
-                          <input id="billing-month" value={selectedMonthDetails?.month || ''} disabled />
-                        </div>
-                        <div className="flex flex-col gap-1">
-                          <label htmlFor="billing-main-start" className="text-sm font-medium text-slate-600">Main Start Reading</label>
-                          <input
-                            id="billing-main-start"
-                            inputMode="decimal"
-                            type="number"
-                            step="0.01"
-                            min="0"
-                            value={monthForm?.main_start_reading ?? ''}
-                            disabled={!isOwner || saving || deletingMonth}
-                            onChange={(e) => handleMonthFieldChange('main_start_reading', e.target.value)}
-                          />
-                        </div>
-                        <div className="flex flex-col gap-1">
-                          <label htmlFor="billing-main-end" className="text-sm font-medium text-slate-600">Main End Reading</label>
-                          <input
-                            id="billing-main-end"
-                            inputMode="decimal"
-                            type="number"
-                            step="0.01"
-                            min="0"
-                            value={monthForm?.main_end_reading ?? ''}
-                            disabled={!isOwner || saving || deletingMonth}
-                            onChange={(e) => handleMonthFieldChange('main_end_reading', e.target.value)}
-                          />
-                        </div>
-                        <div className="flex flex-col gap-1">
-                          <label htmlFor="billing-main-bill" className="text-sm font-medium text-slate-600">
-                            Monthly Bill (amount deducted)
-                          </label>
-                          <input
-                            id="billing-main-bill"
-                            inputMode="decimal"
-                            type="number"
-                            step="0.01"
-                            min="0"
-                            value={monthMeterBill ?? monthForm?.monthly_bill ?? ''}
-                            disabled={!isOwner || saving || deletingMonth}
-                            readOnly={monthMeterBill !== null}
-                            title={monthMeterBill !== null ? 'Worked out from the prepaid meter balances' : undefined}
-                            className={monthMeterBill !== null ? 'bg-slate-50' : ''}
-                            onChange={(e) => handleMonthFieldChange('monthly_bill', e.target.value)}
-                          />
-                        </div>
-                        <div className="flex flex-col gap-1">
-                          <label htmlFor="billing-dg-bill" className="text-sm font-medium text-slate-600">DG Bill</label>
-                          <input
-                            id="billing-dg-bill"
-                            inputMode="decimal"
-                            type="number"
-                            step="0.01"
-                            min="0"
-                            value={monthForm?.dg_bill ?? ''}
-                            disabled={!isOwner || saving || deletingMonth}
-                            onChange={(e) => handleMonthFieldChange('dg_bill', e.target.value)}
-                          />
-                        </div>
-                      </div>
-                      {/* Only once the month is loaded, so typing isn't overwritten by it. */}
-                      {monthForm?.month === selectedMonth && (isOwner || hasMeterBalances) && (
-                        <MeterBalanceFields
-                          opening={monthForm?.meter_opening_balance}
-                          recharge={monthForm?.meter_recharge}
-                          closing={monthForm?.meter_closing_balance}
-                          onChange={handleMonthFieldChange}
-                          disabled={!isOwner || saving || deletingMonth}
-                          idPrefix="month"
-                          openingHint={
-                            previousMonth?.meter_closing_balance != null
-                              ? `${formatMoney(previousMonth.meter_closing_balance)} was ${previousMonth.month}'s closing balance`
-                              : null
-                          }
-                        />
-                      )}
-                      {isOwner ? (
-                        <div className="mt-4 flex items-center gap-3">
-                          <button
-                            onClick={saveMonthDetails}
-                            disabled={saving || !monthReady || loading || deletingMonth}
-                            className="btn-primary"
-                          >
-                            {saving ? 'Saving…' : 'Save Month Details'}
-                          </button>
-                          <span role="status" className="text-sm text-emerald-700">
-                            {saveStatus?.area === 'details' && saveStatus.message}
-                          </span>
-                        </div>
-                      ) : (
-                        <p className="mt-4 text-xs text-slate-500">
-                          Only the household owner can change the main meter and bill amounts.
-                        </p>
-                      )}
-                    </div>
-
                     {/* Readings */}
-                    <div className="card">
-                      <h2 className="mb-4 text-lg font-semibold text-slate-900">Meter Readings</h2>
+                    <Card>
+                      <h2 className="mb-4 text-lg font-semibold text-foreground">Meter Readings</h2>
                       {readingError && <ErrorAlert message={readingError} />}
                       <ReadingsTable
                         key={selectedMonth}
@@ -988,14 +891,14 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
                         mainUnits={summary.main_units ?? null}
                         loading={saving || deletingMonth}
                       />
-                      <p role="status" className="text-sm text-emerald-700">
+                      <p role="status" className="text-sm text-success">
                         {saveStatus?.area === 'reading' && saveStatus.message}
                       </p>
-                    </div>
+                    </Card>
 
                     {/* Recharges */}
-                    <div className="card">
-                      <h2 className="mb-4 text-lg font-semibold text-slate-900">Recharges / Payments</h2>
+                    <Card>
+                      <h2 className="mb-4 text-lg font-semibold text-foreground">Recharges / Payments</h2>
                       <RechargesTable
                         key={selectedMonth}
                         recharges={recharges}
@@ -1007,47 +910,29 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
                         loading={saving || deletingMonth}
                         status={saveStatus?.area === 'payment' ? saveStatus.message : ''}
                       />
-                    </div>
+                    </Card>
 
                     {/* Bill Split */}
-                    <div className="card">
-                      <h2 className="mb-4 text-lg font-semibold text-slate-900">Bill Split</h2>
+                    <Card>
+                      <h2 className="mb-4 text-lg font-semibold text-foreground">Bill Split</h2>
                       <BillSplitTable rows={splitRows} />
-                    </div>
+                    </Card>
                   </>
                 )}
 
-                {/* Roommates */}
-                <div className="card">
-                  <h2 className="mb-4 text-lg font-semibold text-slate-900">Roommates</h2>
-                  <RoommatesTable
-                    roommates={roommates}
-                    onAdd={handleRoommateAdd}
-                    onUpdate={handleRoommateUpdate}
-                    onUnlink={handleUnlink}
-                    invites={invites}
-                    onInvite={isOwner ? handleInvite : undefined}
-                    onRevokeInvite={handleRevokeInvite}
-                    onMakeOwner={isOwner ? handleMakeOwner : undefined}
-                    myRoommateId={myRoommateId}
-                    readOnly={!isOwner}
-                    loading={saving}
-                  />
-                </div>
-
                 {/* Everything so far, per roommate */}
-                <div className="card">
-                  <h2 className="mb-1 text-lg font-semibold text-slate-900">Totals to date</h2>
-                  <p className="mb-4 text-sm text-slate-500">
+                <Card>
+                  <h2 className="mb-1 text-lg font-semibold text-foreground">Totals to date</h2>
+                  <p className="mb-4 text-sm text-muted-foreground">
                     What each roommate has recharged, the units they used and what&apos;s left, across all months.
                   </p>
                   <TotalsTable balances={history} months={months} />
-                </div>
+                </Card>
 
                 {/* Balances */}
                 <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-                  <div className="card">
-                    <h2 className="mb-4 text-lg font-semibold text-slate-900">
+                  <Card>
+                    <h2 className="mb-4 text-lg font-semibold text-foreground">
                       Selected Month Balances
                     </h2>
                     {selectedMonthBalances.length > 0 ? (
@@ -1057,12 +942,12 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
                         ))}
                       </div>
                     ) : (
-                      <p className="text-sm text-slate-500">No balance data for this month.</p>
+                      <p className="text-sm text-muted-foreground">No balance data for this month.</p>
                     )}
-                  </div>
+                  </Card>
 
-                  <div className="card">
-                    <h2 className="mb-4 text-lg font-semibold text-slate-900">Balances to Date</h2>
+                  <Card>
+                    <h2 className="mb-4 text-lg font-semibold text-foreground">Balances to Date</h2>
                     {history.length > 0 ? (
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         {history.map((h) => (
@@ -1081,11 +966,11 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
                         ))}
                       </div>
                     ) : plan ? (
-                      <p className="text-sm text-slate-500">No running balances yet.</p>
+                      <p className="text-sm text-muted-foreground">No running balances yet.</p>
                     ) : balanceLoading && (
-                      <p role="status" className="text-sm text-slate-500">Loading balances…</p>
+                      <p role="status" className="text-sm text-muted-foreground">Loading balances…</p>
                     )}
-                  </div>
+                  </Card>
                 </div>
 
                 <SettleUpCard
@@ -1099,13 +984,10 @@ function HouseholdDashboard({ household, onHouseholdDeleted }) {
                 />
               </>
             )}
-            {isOwner && household && (
-              <DeleteHouseholdCard household={household} onDeleted={onHouseholdDeleted} />
-            )}
           </>
         )}
       </div>
-    </div>
+    </HouseholdNavigation>
   );
 }
 

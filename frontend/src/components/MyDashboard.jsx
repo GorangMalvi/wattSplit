@@ -1,3 +1,10 @@
+import { FormField } from '@/components/molecules';
+import {
+  Button, Card, Input, Label, Table, TableBody, TableCell,
+  TableContainer, TableHead, TableHeader, TableRow,
+} from '@/components/ui';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Select } from '@/components/ui/select';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useHouseholdApi } from '../householdApi';
 import { formatMoney, formatMonth, formatNumber, today } from '../format';
@@ -30,15 +37,15 @@ function LinkRoommateCard({ roommates, isOwner = false, onLinked }) {
   };
 
   return (
-    <div className="card mx-auto max-w-xl">
-      <h2 className="text-lg font-semibold text-slate-900">Which roommate are you?</h2>
-      <p className="mb-4 mt-1 text-sm text-slate-500">
+    <Card className="mx-auto max-w-xl">
+      <h2 className="text-lg font-semibold text-foreground">Which roommate are you?</h2>
+      <p className="mb-4 mt-1 text-sm text-muted-foreground">
         Link your login to your name to see your own usage and bills, and to submit your meter
         reading and payments.
       </p>
       {error && <ErrorAlert message={error} />}
       {!isOwner && available.length > 0 && (
-        <p className="mb-5 rounded-md border border-indigo-100 bg-indigo-50 px-3 py-2 text-sm text-indigo-900">
+        <p className="mb-5 rounded-md border border-primary/15 bg-accent px-3 py-2 text-sm text-primary">
           Already listed ({available.map((r) => r.name).join(', ')})? Ask the household owner to invite you by
           email, then open the link. Only add yourself below if your name isn&apos;t there.
         </p>
@@ -46,14 +53,13 @@ function LinkRoommateCard({ roommates, isOwner = false, onLinked }) {
       {isOwner && available.length > 0 && (
         <div className="mb-5 flex flex-wrap gap-2">
           {available.map((r) => (
-            <button
+            <Button variant="secondary"
               key={r.id}
               onClick={() => link({ roommate_id: r.id })}
               disabled={saving}
-              className="btn-secondary"
             >
               I'm {r.name}
-            </button>
+            </Button>
           ))}
         </div>
       )}
@@ -65,10 +71,10 @@ function LinkRoommateCard({ roommates, isOwner = false, onLinked }) {
         }}
       >
         <div className="flex flex-1 flex-col gap-1">
-          <label htmlFor="self-name" className="text-xs font-medium text-slate-500">
+          <Label htmlFor="self-name">
             {available.length > 0 ? 'Not listed? Add yourself' : 'Add yourself as a roommate'}
-          </label>
-          <input
+          </Label>
+          <Input
             id="self-name"
             placeholder="Your name"
             value={name}
@@ -76,11 +82,11 @@ function LinkRoommateCard({ roommates, isOwner = false, onLinked }) {
             onChange={(e) => setName(e.target.value)}
           />
         </div>
-        <button type="submit" disabled={saving || !name.trim()} className="btn-primary">
+        <Button type="submit" disabled={saving || !name.trim()}>
           Add me
-        </button>
+        </Button>
       </form>
-    </div>
+    </Card>
   );
 }
 
@@ -121,7 +127,7 @@ function ReadingForm({ months, month, onMonthChange: setMonth, roommateId, onSav
 
   if (options.length === 0) {
     return (
-      <p className="text-sm text-slate-500">
+      <p className="text-sm text-muted-foreground">
         No billing months yet. The household owner starts each month.
       </p>
     );
@@ -195,25 +201,20 @@ function ReadingForm({ months, month, onMonthChange: setMonth, roommateId, onSav
       <form onSubmit={save} className="space-y-3">
         {error && <ErrorAlert message={error} />}
         <div className={`grid grid-cols-1 gap-3 ${askStart ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
-          <div className="flex flex-col gap-1">
-            <label htmlFor="reading-month" className="text-xs font-medium text-slate-500">
-              Month
-            </label>
-            <select id="reading-month" value={month} onChange={(e) => setMonth(e.target.value)}>
-              {options.map((m) => (
-                <option key={m.month} value={m.month}>
-                  {formatMonth(m.month)}
-                  {m.current_reading === null ? ' (reading due)' : ''}
-                </option>
-              ))}
-            </select>
-          </div>
+          <FormField label="Month">
+            <Select
+              id="reading-month"
+              value={month}
+              onValueChange={setMonth}
+              options={options.map((m) => ({
+                value: m.month,
+                label: formatMonth(m.month) + (m.current_reading === null ? ' (reading due)' : ''),
+              }))}
+            />
+          </FormField>
           {askStart && (
-            <div className="flex flex-col gap-1">
-              <label htmlFor="reading-start" className="text-xs font-medium text-slate-500">
-                Start reading
-              </label>
-              <input
+            <FormField label="Start reading">
+              <Input
                 id="reading-start"
                 type="number"
                 inputMode="decimal"
@@ -223,13 +224,10 @@ function ReadingForm({ months, month, onMonthChange: setMonth, roommateId, onSav
                 value={startValue}
                 onChange={(e) => setStartValue(e.target.value)}
               />
-            </div>
+            </FormField>
           )}
-          <div className="flex flex-col gap-1">
-            <label htmlFor="reading-value" className="text-xs font-medium text-slate-500">
-              {replaced ? 'New meter reading' : askStart ? 'End reading' : 'Meter reading'}
-            </label>
-            <input
+          <FormField label={replaced ? 'New meter reading' : askStart ? 'End reading' : 'Meter reading'}>
+            <Input
               id="reading-value"
               type="number"
               inputMode="decimal"
@@ -239,9 +237,9 @@ function ReadingForm({ months, month, onMonthChange: setMonth, roommateId, onSav
               value={value}
               onChange={(e) => setValue(e.target.value)}
             />
-          </div>
+          </FormField>
         </div>
-        <p className="text-sm text-slate-500">
+        <p className="text-sm text-muted-foreground">
           {askStart ? (
             previous == null ? (
               <>No reading last month: enter your meter at the start of this month.</>
@@ -264,33 +262,33 @@ function ReadingForm({ months, month, onMonthChange: setMonth, roommateId, onSav
             <>
               {' '}
               · Units this month:{' '}
-              <span className={`font-medium ${tooLow ? 'text-rose-600' : 'text-slate-800'}`}>
+              <span className={`font-medium ${tooLow ? 'text-destructive' : 'text-foreground'}`}>
                 {formatNumber(units)}
               </span>
             </>
           )}
         </p>
         {startMissing && (
-          <p className="text-sm text-amber-700">
+          <p className="text-sm text-warning">
             Enter the start reading too: what your meter showed at the start of the month, or when you moved in.
           </p>
         )}
         {startIsZero && (
-          <label className="flex items-center gap-2 text-sm text-amber-700">
-            <input type="checkbox" checked={newMeter} onChange={(e) => setNewMeter(e.target.checked)} />
+          <Label className="flex items-center gap-2 text-warning">
+            <Checkbox checked={newMeter} onCheckedChange={setNewMeter} />
             This is a brand-new meter that starts at 0
-          </label>
+          </Label>
         )}
         {tooLow && (
-          <p className="text-sm text-rose-600">
+          <p className="text-sm text-destructive">
             This is lower than the start of the month. Check the meter before saving.
             {!replaced && ' If it was changed, use “Meter replaced?” below.'}
           </p>
         )}
-        <button type="submit" disabled={saving || !canSave} className="btn-primary">
+        <Button type="submit" disabled={saving || !canSave}>
           {saving ? 'Saving…' : selected?.current_reading === null ? 'Submit reading' : 'Update reading'}
-        </button>
-        <p role="status" className="min-h-5 text-sm text-emerald-700">{savedMessage}</p>
+        </Button>
+        <p role="status" className="min-h-5 text-sm text-success">{savedMessage}</p>
       </form>
       <MeterReplacement
         key={month}
@@ -333,7 +331,7 @@ function PaymentForm({ roommateId, onSaved, voiceEnabled = false, biggestPayment
     setMeter(draft.meter);
   };
   // Fields voice filled in get a highlight until the payment is saved.
-  const voiceRing = (filled) => (heard && filled ? 'ring-2 ring-amber-300' : '');
+  const voiceHighlight = (filled) => (heard && filled ? 'bg-accent' : '');
 
   const save = async (e) => {
     e.preventDefault();
@@ -360,11 +358,11 @@ function PaymentForm({ roommateId, onSaved, voiceEnabled = false, biggestPayment
       {error && <ErrorAlert message={error} />}
       {voiceEnabled && canRecord() && <VoicePaymentButton onDraft={fillFromVoice} disabled={saving} />}
       {heard && (
-        <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+        <div className="rounded-md border border-warning/25 bg-warning/5 px-3 py-2 text-sm text-warning">
           <p>
             Heard: <span className="italic">“{heard.transcript}”</span>
           </p>
-          <p className="mt-1 text-xs text-amber-800">
+          <p className="mt-1 text-xs text-warning">
             {heard.amount === null
               ? 'Couldn’t find an amount: type it in below.'
               : 'Check the amount, date and meter, then tap Add payment.'}
@@ -373,23 +371,20 @@ function PaymentForm({ roommateId, onSaved, voiceEnabled = false, biggestPayment
         </div>
       )}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div className="flex flex-col gap-1">
-          <label htmlFor="pay-date" className="text-xs font-medium text-slate-500">
-            Date
-          </label>
-          <input
+        <FormField label="Date">
+          <Input
             id="pay-date"
             type="date"
             value={date}
-            className={voiceRing(heard?.date_said)}
+            className={voiceHighlight(heard?.date_said)}
             onChange={(e) => setDate(e.target.value)}
           />
-        </div>
+        </FormField>
         <div className="flex flex-col gap-1">
-          <label htmlFor="pay-amount" className="text-xs font-medium text-slate-500">
+          <Label htmlFor="pay-amount">
             Amount (₹)
-          </label>
-          <input
+          </Label>
+          <Input
             id="pay-amount"
             type="number"
             inputMode="decimal"
@@ -397,11 +392,11 @@ function PaymentForm({ roommateId, onSaved, voiceEnabled = false, biggestPayment
             min="0"
             placeholder="0.00"
             value={amount}
-            className={voiceRing(heard?.amount !== null)}
+            className={voiceHighlight(heard?.amount !== null)}
             onChange={(e) => setAmount(e.target.value)}
           />
           {unusual && (
-            <p className="text-xs text-amber-700">
+            <p className="text-xs text-warning">
               {biggestPayment > 0
                 ? `Much more than your biggest payment so far (${formatMoney(biggestPayment)}). Check the amount.`
                 : 'That’s a large amount. Check it before saving.'}
@@ -410,43 +405,31 @@ function PaymentForm({ roommateId, onSaved, voiceEnabled = false, biggestPayment
         </div>
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div className="flex flex-col gap-1">
-          <label htmlFor="pay-meter" className="text-xs font-medium text-slate-500">
-            Meter
-          </label>
-          <select
+        <FormField label="Meter">
+          <Select
             id="pay-meter"
             value={meter}
-            className={voiceRing(heard?.meter_said)}
-            onChange={(e) => setMeter(e.target.value)}
-          >
-            {METERS.map(([key, label]) => (
-              <option key={key} value={key}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor="pay-notes" className="text-xs font-medium text-slate-500">
-            Note (optional)
-          </label>
-          <input
+            className={voiceHighlight(heard?.meter_said)}
+            onValueChange={setMeter}
+            options={METERS.map(([value, label]) => ({ value, label }))}
+          />
+        </FormField>
+        <FormField label="Note (optional)">
+          <Input
             id="pay-notes"
             placeholder="e.g. UPI to owner"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
           />
-        </div>
+        </FormField>
       </div>
-      <button
+      <Button
         type="submit"
         disabled={saving || !date || Number.isNaN(value) || value <= 0}
-        className="btn-primary"
       >
         {saving ? 'Saving…' : 'Add payment'}
-      </button>
-      <p role="status" className="min-h-5 text-sm text-emerald-700">{savedMessage}</p>
+      </Button>
+      <p role="status" className="min-h-5 text-sm text-success">{savedMessage}</p>
     </form>
   );
 }
@@ -455,7 +438,7 @@ function PaymentForm({ roommateId, onSaved, voiceEnabled = false, biggestPayment
 function UsageChart({ months }) {
   const bars = months.filter((m) => m.billed || m.sub_units !== null);
   if (bars.length === 0) {
-    return <p className="text-sm text-slate-500">Your usage shows up here after your first reading.</p>;
+    return <p className="text-sm text-muted-foreground">Your usage shows up here after your first reading.</p>;
   }
   const units = (m) => (m.billed ? m.total_units : m.sub_units) || 0;
   const max = Math.max(...bars.map(units), 1);
@@ -464,9 +447,9 @@ function UsageChart({ months }) {
       <div className="flex h-52 min-w-max items-end gap-3 pb-1">
         {bars.map((m) => (
           <div key={m.month} className="flex w-12 flex-col items-center gap-1">
-            <span className="text-xs tabular-nums text-slate-600">{formatNumber(units(m), 0)}</span>
+            <span className="text-xs tabular-nums text-muted-foreground">{formatNumber(units(m), 0)}</span>
             <div
-              className={`w-8 rounded-t-md ${m.billed ? 'bg-indigo-500' : 'bg-indigo-200'}`}
+              className={`w-8 rounded-t-md ${m.billed ? 'bg-primary/85' : 'bg-primary/30'}`}
               style={{ height: `${Math.max((units(m) / max) * 140, 2)}px` }}
               title={
                 m.billed
@@ -474,7 +457,7 @@ function UsageChart({ months }) {
                   : 'Bill not split yet'
               }
             />
-            <span className="text-xs text-slate-500">{formatMonth(m.month)}</span>
+            <span className="text-xs text-muted-foreground">{formatMonth(m.month)}</span>
           </div>
         ))}
       </div>
@@ -485,14 +468,12 @@ function UsageChart({ months }) {
 // active: the tab is showing. Each time it's shown again the data refreshes in
 // the background (the Household tab may have changed it) without a spinner.
 function MyDashboard({
-  active = true, isOwner = false, onLinkChange, voiceEnabled = false,
+  active = true, voiceEnabled = false,
   settlementPlan, settlementPending, settlementStale, onBalancesChanged,
 }) {
-  const { deleteReading, deleteRecharge, getMyDashboard, getMyPayments, unlinkMyRoommate } = useHouseholdApi();
+  const { deleteReading, deleteRecharge, getMyDashboard, getMyPayments } = useHouseholdApi();
   const [dash, setDash] = useState(null);
   const [error, setError] = useState(null);
-  const [unlinking, setUnlinking] = useState(false);
-  const [confirmUnlink, setConfirmUnlink] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(null);
   const [readingMonth, setReadingMonth] = useState(null);
   const [confirmDeleteReading, setConfirmDeleteReading] = useState(null);
@@ -596,17 +577,6 @@ function MyDashboard({
     }
   };
 
-  const unlink = async () => {
-    setUnlinking(true);
-    try {
-      await unlinkMyRoommate();
-      onLinkChange(null);
-    } catch (err) {
-      setError(err.message);
-      setUnlinking(false);
-    }
-  };
-
   if (refreshError && !dash) return <ErrorAlert message={refreshError} onRetry={load} />;
   if (!dash) return <LoadingSpinner />;
 
@@ -632,10 +602,8 @@ function MyDashboard({
       return (
         <div className="flex flex-wrap items-center gap-2 py-2">
           <span className="text-sm">Delete reading?</span>
-          <button onClick={() => removeReading(month.month)} disabled={deleting}
-                  className="btn-danger min-h-11">Delete</button>
-          <button onClick={() => setConfirmDeleteReading(null)} disabled={deleting}
-                  className="btn-secondary min-h-11">Keep</button>
+          <Button variant="destructive" onClick={() => removeReading(month.month)} disabled={deleting}>Delete</Button>
+          <Button variant="secondary" onClick={() => setConfirmDeleteReading(null)} disabled={deleting}>Keep</Button>
         </div>
       );
     }
@@ -644,52 +612,32 @@ function MyDashboard({
     if (!hasReading && !month.is_active) return null;
     return (
       <div className="flex flex-wrap gap-2">
-        <button onClick={() => editReading(month.month)} className="btn-secondary min-h-11">
+        <Button variant="secondary" onClick={() => editReading(month.month)}>
           {hasReading ? 'Edit reading' : 'Add reading'}
-        </button>
+        </Button>
         {hasReading && (
-          <button onClick={() => setConfirmDeleteReading(month.month)} className="btn-danger min-h-11">
+          <Button variant="destructive" onClick={() => setConfirmDeleteReading(month.month)}>
             Delete reading
-          </button>
+          </Button>
         )}
       </div>
     );
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-bold text-slate-900">Hi, {roommate.name}</h2>
-          <p className="text-sm text-slate-500">Your electricity usage, bills and payments.</p>
-        </div>
-        {confirmUnlink ? (
-          <div className="flex items-center gap-2 text-sm">
-            <span className="text-slate-600">
-              Unlink your login from {roommate.name}?
-              {!isOwner && " You'll need the owner's invite to link again."}
-            </span>
-            <button onClick={unlink} disabled={unlinking} className="btn-danger">
-              Unlink
-            </button>
-            <button onClick={() => setConfirmUnlink(false)} className="btn-secondary">
-              Cancel
-            </button>
-          </div>
-        ) : (
-          <button onClick={() => setConfirmUnlink(true)} className="btn-secondary text-xs">
-            Not {roommate.name}?
-          </button>
-        )}
+    <div className="space-y-section">
+      <div>
+        <h2 className="truncate text-xl font-bold text-foreground" title={roommate.name}>Hi, {roommate.name}</h2>
+        <p className="text-sm text-muted-foreground">Your electricity usage, bills and payments.</p>
       </div>
 
       <nav aria-label="Dashboard actions" className="grid grid-cols-2 gap-2 sm:flex">
-        <a href="#submit-reading" className="btn-primary grid min-h-11 place-items-center rounded-md px-3 text-center text-sm">
-          Submit reading
-        </a>
-        <a href="#add-payment" className="btn-secondary grid min-h-11 place-items-center rounded-md px-3 text-center text-sm">
-          Add payment
-        </a>
+        <Button asChild className="px-3 text-center">
+          <a href="#submit-reading">Submit reading</a>
+        </Button>
+        <Button asChild variant="secondary" className="px-3 text-center">
+          <a href="#add-payment">Add payment</a>
+        </Button>
       </nav>
       {error && <ErrorAlert message={error} />}
       {refreshError && <ErrorAlert message={`Could not refresh the dashboard. ${refreshError}`} onRetry={load} />}
@@ -727,54 +675,54 @@ function MyDashboard({
         onChanged={refreshAfterChange}
       />
 
-      <div className="card">
-        <h3 className="mb-1 text-lg font-semibold text-slate-900">By meter</h3>
-        <p className="mb-4 text-sm text-slate-500">
+      <Card>
+        <h3 className="mb-1 text-lg font-semibold text-foreground">By meter</h3>
+        <p className="mb-4 text-sm text-muted-foreground">
           Main meter: your energy charge vs your main payments. DG: your share of the DG bill vs
           your DG payments.
         </p>
-        <div className="table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Meter</th>
-                <th className="text-right">Billed so far</th>
-                <th className="text-right">Paid so far</th>
-                <th className="text-right">Balance</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200">
+        <TableContainer>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Meter</TableHead>
+                <TableHead className="text-right">Billed so far</TableHead>
+                <TableHead className="text-right">Paid so far</TableHead>
+                <TableHead className="text-right">Balance</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {[
                 ['main', dash.main_bill_cumulative, dash.main_recharges_cumulative, dash.main_balance],
                 ['dg', dash.dg_bill_cumulative, dash.dg_recharges_cumulative, dash.dg_balance],
               ].map(([meter, billedSoFar, paidSoFar, balance]) => (
-                <tr key={meter}>
-                  <td>
+                <TableRow key={meter}>
+                  <TableCell>
                     <MeterBadge meter={meter} />
-                  </td>
-                  <td className="text-right tabular-nums">{formatMoney(billedSoFar)}</td>
-                  <td className="text-right tabular-nums">{formatMoney(paidSoFar)}</td>
-                  <td
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">{formatMoney(billedSoFar)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{formatMoney(paidSoFar)}</TableCell>
+                  <TableCell
                     className={`text-right font-medium tabular-nums ${
-                      balance > 0 ? 'text-rose-600' : balance < 0 ? 'text-emerald-600' : ''
+                      balance > 0 ? 'text-destructive' : balance < 0 ? 'text-success' : ''
                     }`}
                   >
                     {formatMoney(balance)}
-                    <span className="ml-1 text-xs font-normal text-slate-500">
+                    <span className="ml-1 text-xs font-normal text-muted-foreground">
                       {balance > 0 ? 'owed' : balance < 0 ? 'credit' : ''}
                     </span>
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+            </TableBody>
+          </Table>
+        </TableContainer>
+      </Card>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <div className="card">
+        <Card>
           <h3 id="submit-reading" tabIndex={-1} ref={readingHeading}
-              className="mb-4 scroll-mt-4 text-lg font-semibold text-slate-900">Submit meter reading</h3>
+              className="mb-4 scroll-mt-4 text-lg font-semibold text-foreground">Submit meter reading</h3>
           <ReadingForm
             months={months}
             month={formMonth}
@@ -782,26 +730,26 @@ function MyDashboard({
             roommateId={roommate.id}
             onSaved={refreshAfterChange}
           />
-        </div>
-        <div className="card">
-          <h3 id="add-payment" tabIndex={-1} className="mb-4 scroll-mt-4 text-lg font-semibold text-slate-900">Add a payment</h3>
+        </Card>
+        <Card>
+          <h3 id="add-payment" tabIndex={-1} className="mb-4 scroll-mt-4 text-lg font-semibold text-foreground">Add a payment</h3>
           <PaymentForm
             roommateId={roommate.id}
             onSaved={refreshAfterChange}
             voiceEnabled={voiceEnabled && active}
             biggestPayment={dash.biggest_payment}
           />
-        </div>
+        </Card>
       </div>
 
-      <div className="card">
-        <h3 className="mb-4 text-lg font-semibold text-slate-900">Units per month</h3>
+      <Card>
+        <h3 className="mb-4 text-lg font-semibold text-foreground">Units per month</h3>
         <UsageChart months={months} />
-      </div>
+      </Card>
 
-      <div className="card">
-        <h3 className="mb-4 text-lg font-semibold text-slate-900">Monthly history</h3>
-        {history.length === 0 && <p className="text-sm text-slate-600 md:hidden">No months yet.</p>}
+      <Card>
+        <h3 className="mb-4 text-lg font-semibold text-foreground">Monthly history</h3>
+        {history.length === 0 && <p className="text-sm text-muted-foreground md:hidden">No months yet.</p>}
         <ul className="divide-y md:hidden">
           {history.map((month) => (
             <li key={month.month}>
@@ -823,101 +771,101 @@ function MyDashboard({
             </li>
           ))}
         </ul>
-        <div className="table-wrap hidden md:block">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Month</th>
-                <th className="text-right">Reading</th>
-                <th className="text-right">Own units</th>
-                <th className="text-right">Common units</th>
-                <th className="text-right">Bill</th>
-                <th className="text-right">Paid</th>
-                <th className="text-right">Balance</th>
-                <th className="text-center">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200">
+        <TableContainer className="hidden md:block">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Month</TableHead>
+                <TableHead className="text-right">Reading</TableHead>
+                <TableHead className="text-right">Own units</TableHead>
+                <TableHead className="text-right">Common units</TableHead>
+                <TableHead className="text-right">Bill</TableHead>
+                <TableHead className="text-right">Paid</TableHead>
+                <TableHead className="text-right">Balance</TableHead>
+                <TableHead className="text-center">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {history.map((m) => (
-                <tr key={m.month}>
-                  <td className="font-medium">{formatMonth(m.month)}</td>
-                  <td className="text-right tabular-nums">
+                <TableRow key={m.month}>
+                  <TableCell className="font-medium">{formatMonth(m.month)}</TableCell>
+                  <TableCell className="text-right tabular-nums">
                     {m.current_reading === null ? (
-                      <span className={m.is_active ? 'text-amber-600' : 'text-slate-400'}>
+                      <span className={m.is_active ? 'text-warning' : 'text-muted-foreground'}>
                         {m.is_active ? 'Due' : '—'}
                       </span>
                     ) : (
                       formatNumber(m.current_reading)
                     )}
-                  </td>
-                  <td className="text-right tabular-nums">{formatNumber(m.sub_units)}</td>
-                  <td className="text-right tabular-nums">{formatNumber(m.common_share)}</td>
-                  <td className="text-right tabular-nums">
-                    {m.billed ? formatMoney(m.total_bill) : <span className="text-slate-400">Pending</span>}
-                  </td>
-                  <td className="text-right tabular-nums">
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">{formatNumber(m.sub_units)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{formatNumber(m.common_share)}</TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {m.billed ? formatMoney(m.total_bill) : <span className="text-muted-foreground">Pending</span>}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
                     {formatMoney(m.recharges)}
                     {m.recharges_dg > 0 && (
-                      <span className="block text-xs text-slate-500">
+                      <span className="block text-xs text-muted-foreground">
                         Main {formatMoney(m.recharges_main)} · DG {formatMoney(m.recharges_dg)}
                       </span>
                     )}
-                  </td>
-                  <td
+                  </TableCell>
+                  <TableCell
                     className={`text-right font-medium tabular-nums ${
-                      m.balance > 0 ? 'text-rose-600' : m.balance < 0 ? 'text-emerald-600' : ''
+                      m.balance > 0 ? 'text-destructive' : m.balance < 0 ? 'text-success' : ''
                     }`}
                   >
                     {formatMoney(m.balance)}
-                  </td>
-                  <td className="whitespace-nowrap text-center">
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap text-center">
                     {readingActions(m)}
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               ))}
               {history.length === 0 && (
-                <tr>
-                  <td colSpan={8} className="py-6 text-center text-slate-500">
+                <TableRow>
+                  <TableCell colSpan={8} className="py-6 text-center text-muted-foreground">
                     No months yet.
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+            </TableBody>
+          </Table>
+        </TableContainer>
+      </Card>
 
-      <div className="card">
-        <h3 className="mb-4 text-lg font-semibold text-slate-900">My payments</h3>
+      <Card>
+        <h3 className="mb-4 text-lg font-semibold text-foreground">My payments</h3>
         {payments.length === 0 ? (
-          <p className="text-sm text-slate-500">No payments yet.</p>
+          <p className="text-sm text-muted-foreground">No payments yet.</p>
         ) : (
-          <ul className="divide-y divide-slate-200">
+          <ul className="divide-y divide-border">
             {payments.map((p) => (
-              <li key={p.id} className="flex items-center justify-between gap-3 py-2">
-                <div>
-                  <p className="flex items-center gap-2 font-medium tabular-nums text-slate-800">
+              <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 py-2">
+                <div className="min-w-0 flex-1">
+                  <p className="flex flex-wrap items-center gap-2 font-medium tabular-nums text-foreground">
                     {formatMoney(p.amount)}
                     <MeterBadge meter={p.meter} />
                   </p>
-                  <p className="text-xs text-slate-500">
-                    {p.date}
+                  <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                    <time dateTime={p.date} className="whitespace-nowrap">{p.date}</time>
                     {p.notes ? ` · ${p.notes}` : ''}
                   </p>
                 </div>
                 {confirmDelete === p.id ? (
                   <div className="flex gap-2">
-                    <button onClick={() => removePayment(p.id)} disabled={deleting} className="btn-danger min-h-11 text-xs">
+                    <Button variant="destructive" size="sm" onClick={() => removePayment(p.id)} disabled={deleting}>
                       Delete
-                    </button>
-                    <button onClick={() => setConfirmDelete(null)} disabled={deleting} className="btn-secondary min-h-11 text-xs">
+                    </Button>
+                    <Button variant="secondary" size="sm" onClick={() => setConfirmDelete(null)} disabled={deleting}>
                       Keep
-                    </button>
+                    </Button>
                   </div>
                 ) : (
-                  <button onClick={() => setConfirmDelete(p.id)} disabled={deleting} className="btn-secondary min-h-11 text-xs">
+                  <Button variant="secondary" size="sm" onClick={() => setConfirmDelete(p.id)} disabled={deleting}>
                     Remove
-                  </button>
+                  </Button>
                 )}
               </li>
             ))}
@@ -925,12 +873,12 @@ function MyDashboard({
         )}
         {pageError && <ErrorAlert message={pageError} />}
         {paymentHistory.cursor && (
-          <button className="btn-secondary mt-3 min-h-11" onClick={loadOlderPayments}
+          <Button variant="secondary" className="mt-3" onClick={loadOlderPayments}
                   disabled={loadingPage || deleting}>
             {loadingPage ? 'Loading payments?' : 'Show older payments'}
-          </button>
+          </Button>
         )}
-      </div>
+      </Card>
     </div>
   );
 }
