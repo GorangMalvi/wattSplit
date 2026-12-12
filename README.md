@@ -97,6 +97,56 @@ npm run apk
 ```
 The APK is written to `frontend/android/app/build/outputs/apk/debug/app-debug.apk`. Copy it to the phone and open it (allow "install unknown apps" for the file manager / browser you open it with).
 
+### Publish a signed APK to GitHub
+
+The in-app updater looks for `wattSplit.apk` on the latest stable GitHub release. Publish the APK as a release asset and push the source commit and version tag through Git.
+
+#### Build and verify the release APK
+
+Use the deployed backend URL in `MOBILE_API_URL` in the repo-root `.env` and the same Android signing key as the previous APK. Gradle reads the signing settings from `~/.wattsplit/keystore.properties` or the file specified by `WATTSPLIT_KEYSTORE_PROPERTIES`.
+
+From the repo root on the branch you want to release, run `git fetch origin --tags`. Pick an unused version higher than the [latest published release](https://github.com/GorangMalvi/wattSplit/releases/latest). If your branch still needs changes from a previous release, merge that tag, for example `git merge v1.4.3`, and resolve any conflicts before building.
+
+Build the signed APK in PowerShell.
+
+```powershell
+$releaseVersion = '1.4.4' # Replace with the next version you want to publish.
+$releaseTag = "v$releaseVersion"
+
+cd frontend
+npm.cmd version $releaseVersion --no-git-tag-version
+npm.cmd ci
+npm.cmd run build:android
+
+cd android
+.\gradlew.bat assembleRelease
+$apkPath = '.\app\build\outputs\apk\release\app-release.apk'
+$assetFolder = Join-Path $env:TEMP "wattsplit-$releaseTag"
+New-Item -ItemType Directory -Path $assetFolder -Force | Out-Null
+Copy-Item $apkPath (Join-Path $assetFolder 'wattSplit.apk')
+cd ..\..
+```
+
+Use the Android SDK Build Tools' `apksigner verify --print-certs` to confirm the APK is signed with the same certificate as the previous release. Test installing it over the existing GitHub APK before publishing. [Android APK verification](https://developer.android.com/tools/apksigner#verify)
+
+#### Push the version and tag
+
+Continue in the same PowerShell session from the repo root. The version bump updates `frontend/package.json` and `frontend/package-lock.json`. Android's build reads the version from `package.json`.
+
+```powershell
+git add -- frontend/package.json frontend/package-lock.json
+git commit -m "Release wattSplit $releaseTag"
+git push
+git tag -a $releaseTag -m "wattSplit $releaseTag"
+git push origin $releaseTag
+```
+
+#### Upload the APK
+
+1. Open [New wattSplit release](https://github.com/GorangMalvi/wattSplit/releases/new) and select the tag you just pushed.
+2. Add release notes and attach `wattSplit.apk` from `$assetFolder`.
+3. Publish it as the latest stable release, then test the [latest APK download](https://github.com/GorangMalvi/wattSplit/releases/latest/download/wattSplit.apk). [GitHub release instructions](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository#creating-a-release)
+
 ### Google Play build
 ```bash
 # .env: MOBILE_API_URL=https://<your-service>.onrender.com/api
