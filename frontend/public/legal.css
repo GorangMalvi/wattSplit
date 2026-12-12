@@ -1,0 +1,26 @@
+body {
+  margin: 0;
+  color: hsl(var(--foreground));
+  background: hsl(var(--background));
+  font: 1rem/1.6 var(--font-sans);
+}
+
+main {
+  max-width: var(--width-prose);
+  margin-inline: auto;
+  padding: var(--space-section) var(--space-card) calc(2 * var(--space-section));
+}
+
+h1, a { color: hsl(var(--primary)); }
+h1 { margin-bottom: var(--space-field); line-height: 1.2; }
+h2 { margin-top: var(--space-section); font-size: 1.15rem; }
+.muted { color: hsl(var(--muted-foreground)); }
+a:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+
+table { border-collapse: collapse; width: 100%; font-size: 0.9375rem; }
+th, td {
+  padding: var(--space-field) 0.5rem;
+  border-bottom: 1px solid hsl(var(--border));
+  text-align: left;
+  vertical-align: top;
+}

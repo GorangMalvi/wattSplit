@@ -1,3 +1,5 @@
+import { Feedback, FormField } from '@/components/molecules';
+import { Button, Card, Input } from '@/components/ui';
 import { useEffect, useState } from 'react';
 import { devLogin, getDevLogin } from '../api';
 import { supabase } from '../supabase';
@@ -108,9 +110,9 @@ function AuthScreen({ invite = null }) {
 
   return (
     <div className="flex min-h-screen items-center justify-center p-4">
-      <div className="card w-full max-w-sm">
-        <h1 className="text-2xl font-bold text-slate-900">wattSplit</h1>
-        <p className="mb-6 text-sm text-slate-500">
+      <Card className="w-full max-w-sm">
+        <h1 className="text-2xl font-bold text-foreground">wattSplit</h1>
+        <p className="mb-6 text-sm text-muted-foreground">
           {step === 'email'
             ? 'Sign in or create an account with a code sent to your email.'
             : step === 'password'
@@ -121,13 +123,13 @@ function AuthScreen({ invite = null }) {
         </p>
 
         {devCode && (
-          <div className="-mt-2 mb-5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          <div className="-mt-2 mb-5 rounded-lg border border-warning/25 bg-warning/5 px-3 py-2 text-sm text-warning">
             Local development: sign in with code <span className="font-mono font-semibold">{devCode}</span>.
           </div>
         )}
 
         {invite && (
-          <div className="-mt-2 mb-5 rounded-lg border border-indigo-100 bg-indigo-50 px-3 py-2 text-sm text-indigo-900">
+          <div className="-mt-2 mb-5 rounded-lg border border-primary/15 bg-accent px-3 py-2 text-sm text-primary">
             You're invited to join <span className="font-semibold">{invite.household}</span> as{' '}
             <span className="font-semibold">{invite.roommate}</span>. Sign in with{' '}
             <span className="font-medium">{invite.email}</span> to accept.
@@ -136,24 +138,20 @@ function AuthScreen({ invite = null }) {
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           {step !== 'code' ? (
-            <div className="flex flex-col gap-1">
-              <label htmlFor="auth-email" className="text-xs font-medium text-slate-500">
-                Email
-              </label>
-              <input
-                id="auth-email"
-                type="email"
-                autoComplete="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
+            <div className="space-y-3">
+              <FormField label="Email">
+                <Input
+                  id="auth-email"
+                  type="email"
+                  autoComplete="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+              </FormField>
               {step === 'password' && (
-                <>
-                  <label htmlFor="auth-password" className="mt-3 text-xs font-medium text-slate-500">
-                    Password
-                  </label>
-                  <input
+                <FormField label="Password">
+                  <Input
                     id="auth-password"
                     type="password"
                     autoComplete="current-password"
@@ -161,15 +159,12 @@ function AuthScreen({ invite = null }) {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                   />
-                </>
+                </FormField>
               )}
             </div>
           ) : (
-            <div className="flex flex-col gap-1">
-              <label htmlFor="auth-code" className="text-xs font-medium text-slate-500">
-                Code
-              </label>
-              <input
+            <FormField label="Code">
+              <Input
                 id="auth-code"
                 inputMode="numeric"
                 autoComplete="one-time-code"
@@ -181,53 +176,53 @@ function AuthScreen({ invite = null }) {
                 onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
                 className="text-center font-mono text-lg tracking-[0.4em]"
               />
-            </div>
+            </FormField>
           )}
 
-          {error && <p className="text-sm text-rose-600">{error}</p>}
+          {error && <Feedback>{error}</Feedback>}
 
-          <button type="submit" disabled={busy} className="btn-primary">
+          <Button type="submit" disabled={busy}>
             {busy ? 'Please wait…' : step === 'email' ? 'Send code' : step === 'password' ? 'Sign in' : 'Verify & sign in'}
-          </button>
+          </Button>
         </form>
 
         {step !== 'code' && !devCode && (
-          <button
+          <Button variant="link"
             type="button"
             onClick={() => {
               setStep(step === 'password' ? 'email' : 'password');
               setError(null);
             }}
-            className="mt-4 px-0 py-0 text-sm font-medium text-indigo-600 hover:underline"
+            className="mt-4 px-0 py-0 text-sm font-medium text-primary hover:underline"
           >
             {step === 'password' ? 'Sign in with an email code instead' : 'Have a password? Sign in with it'}
-          </button>
+          </Button>
         )}
 
-        <p className="mt-6 text-xs text-slate-400">
+        <p className="mt-6 text-xs text-muted-foreground">
           <PrivacyLink />
         </p>
 
         {step === 'code' && !devCode && (
           <div className="mt-4 flex items-center justify-between text-sm">
-            <button
+            <Button variant="link"
               type="button"
               onClick={changeEmail}
-              className="px-0 py-0 font-medium text-indigo-600 hover:underline"
+              className="px-0 py-0 font-medium text-primary hover:underline"
             >
               Use a different email
-            </button>
-            <button
+            </Button>
+            <Button variant="link"
               type="button"
               onClick={sendCode}
               disabled={busy || cooldown > 0}
-              className="px-0 py-0 font-medium text-indigo-600 hover:underline"
+              className="px-0 py-0 font-medium text-primary hover:underline"
             >
               {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend code'}
-            </button>
+            </Button>
           </div>
         )}
-      </div>
+      </Card>
     </div>
   );
 }

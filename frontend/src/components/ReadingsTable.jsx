@@ -1,3 +1,7 @@
+import {
+  Button, Input, Table, TableBody, TableCell, TableContainer, TableFooter, TableHead,
+  TableHeader, TableLabel, TableRow,
+} from '@/components/ui';
 import { useState } from 'react';
 import MeterReplacement from './MeterReplacement';
 
@@ -84,7 +88,7 @@ function ReadingsTable({ rows, onUpdate, loading, canEdit = () => true, mainUnit
   const input = (row, field, placeholder) => {
     const k = key(row.roommate_id, field);
     return (
-      <input
+      <Input
         type="number"
         inputMode="decimal"
         step="0.01"
@@ -106,49 +110,49 @@ function ReadingsTable({ rows, onUpdate, loading, canEdit = () => true, mainUnit
   };
 
   return (
-    <div className="table-wrap">
-      <table className="data-table">
-        <thead>
-          <tr>
-            <th>Roommate</th>
-            <th className="text-right">Previous Reading</th>
-            <th className="text-right">Current Reading</th>
-            <th className="text-right">Units Used</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-slate-200">
+    <TableContainer>
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Roommate</TableHead>
+            <TableHead className="text-right">Previous Reading</TableHead>
+            <TableHead className="text-right">Current Reading</TableHead>
+            <TableHead className="text-right">Units Used</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {rows.map((row) => {
             const editable = canEdit(row.roommate_id);
             return (
-              <tr key={row.roommate_id}>
-                <td className="font-medium">{row.name}</td>
-                <td className="text-right tabular-nums">
+              <TableRow key={row.roommate_id}>
+                <TableCell className="font-medium"><TableLabel>{row.name}</TableLabel></TableCell>
+                <TableCell className="text-right tabular-nums">
                   {row.previous_editable && editable ? (
                     <div className="flex flex-col items-end gap-1">
                       {input(row, 'start_reading', 'Start')}
                       {zeroTyped(row) ? (
-                        <span className="flex flex-wrap items-center justify-end gap-1 text-xs text-amber-700">
+                        <span className="flex flex-wrap items-center justify-end gap-1 text-xs text-warning">
                           Is this a brand-new meter?
-                          <button
+                          <Button variant="secondary" size="sm"
                             onClick={() => saveStart(row, 0, { new_meter: true })}
                             disabled={loading}
-                            className="btn-secondary min-h-11 px-2 text-xs"
+                            className="px-2"
                           >
                             Yes, it starts at 0
-                          </button>
-                          <button
+                          </Button>
+                          <Button variant="secondary" size="sm"
                             onClick={() => clearDrafts(row, 'start_reading')}
-                            className="btn-secondary min-h-11 px-2 text-xs"
+                            className="px-2"
                           >
                             No
-                          </button>
+                          </Button>
                         </span>
                       ) : endHeld(row) ? (
-                        <span className="text-xs text-amber-700">
+                        <span className="text-xs text-warning">
                           Not saved yet: enter what the meter showed at the start, or on moving in
                         </span>
                       ) : (
-                        <span className="text-xs text-slate-400">
+                        <span className="text-xs text-muted-foreground">
                           No reading last month
                           {row.start_reading === null &&
                             row.fallback_reading !== null &&
@@ -169,8 +173,8 @@ function ReadingsTable({ rows, onUpdate, loading, canEdit = () => true, mainUnit
                       {fmt(row.previous_reading)}
                     </span>
                   )}
-                </td>
-                <td className="text-right">
+                </TableCell>
+                <TableCell className="text-right">
                   {editable ? (
                     <div className="flex flex-col items-end gap-1">
                       {input(row, 'current_reading')}
@@ -189,28 +193,28 @@ function ReadingsTable({ rows, onUpdate, loading, canEdit = () => true, mainUnit
                     <span className="tabular-nums">
                       {fmt(row.current_reading)}
                       {row.old_meter_final !== null && (
-                        <span className="block text-xs text-slate-400">Meter replaced</span>
+                        <span className="block text-xs text-muted-foreground">Meter replaced</span>
                       )}
                     </span>
                   )}
-                </td>
-                <td className="text-right tabular-nums">{fmt(row.sub_units)}</td>
-              </tr>
+                </TableCell>
+                <TableCell className="text-right tabular-nums">{fmt(row.sub_units)}</TableCell>
+              </TableRow>
             );
           })}
           {rows.length === 0 && (
-            <tr>
-              <td colSpan={4} className="py-6 text-center text-slate-500">
+            <TableRow>
+              <TableCell colSpan={4} className="py-6 text-center text-muted-foreground">
                 No active roommates for this month.
-              </td>
-            </tr>
+              </TableCell>
+            </TableRow>
           )}
-        </tbody>
+        </TableBody>
         {rows.length > 0 && (
-          <tfoot className="border-t-2 border-slate-200 bg-slate-50">
-            <tr>
-              <td className="font-semibold text-slate-900">Total</td>
-              <td colSpan={2} className="text-right text-xs text-slate-500">
+          <TableFooter className="border-t-2 border-border bg-background">
+            <TableRow>
+              <TableCell className="font-semibold text-foreground">Total</TableCell>
+              <TableCell colSpan={2} className="text-right text-xs text-muted-foreground">
                 {counted.length < rows.length &&
                   `${counted.length} of ${rows.length} roommates have readings`}
                 {mainUnits !== null && counted.length > 0 && (
@@ -218,15 +222,15 @@ function ReadingsTable({ rows, onUpdate, loading, canEdit = () => true, mainUnit
                     Main meter {fmt(mainUnits)} · Common {fmt(mainUnits - totalUnits)}
                   </span>
                 )}
-              </td>
-              <td className="text-right font-semibold tabular-nums text-slate-900">
+              </TableCell>
+              <TableCell className="text-right font-semibold tabular-nums text-foreground">
                 {counted.length ? fmt(totalUnits) : '-'}
-              </td>
-            </tr>
-          </tfoot>
+              </TableCell>
+            </TableRow>
+          </TableFooter>
         )}
-      </table>
-    </div>
+      </Table>
+    </TableContainer>
   );
 }
 

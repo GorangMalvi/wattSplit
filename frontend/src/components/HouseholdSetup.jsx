@@ -1,3 +1,5 @@
+import { Feedback, FormField } from '@/components/molecules';
+import { Button, Card, Input } from '@/components/ui';
 import { useState } from 'react';
 import { createHousehold, joinHousehold } from '../api';
 
@@ -32,67 +34,65 @@ function HouseholdSetup({ onDone, onCancel, onSignOut, onAccount }) {
     <div className="flex min-h-screen items-center justify-center p-4">
       <div className="w-full max-w-2xl space-y-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Set up your flat</h1>
-          <p className="text-sm text-slate-500">
+          <h1 className="text-2xl font-bold text-foreground">Set up your flat</h1>
+          <p className="text-sm text-muted-foreground">
             Create a household for your flat, or join one a flatmate already created.
           </p>
         </div>
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <form onSubmit={handleCreate} className="card flex flex-col gap-3">
-            <h2 className="text-lg font-semibold text-slate-900">Create a household</h2>
-            <label htmlFor="household-name" className="text-xs font-medium text-slate-500">
-              Name
-            </label>
-            <input
-              id="household-name"
-              required
-              maxLength={80}
-              placeholder="e.g. Golf Flat 1"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
-            <button type="submit" disabled={busy || !name.trim()} className="btn-primary">
-              Create
-            </button>
-          </form>
+          <Card asChild className="flex flex-col gap-3">
+            <form onSubmit={handleCreate}>
+              <h2 className="text-lg font-semibold">Create a household</h2>
+              <FormField label="Name">
+                <Input
+                  id="household-name"
+                  required
+                  maxLength={80}
+                  placeholder="e.g. Golf Flat 1"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </FormField>
+              <Button type="submit" disabled={busy || !name.trim()}>Create</Button>
+            </form>
+          </Card>
 
-          <form onSubmit={handleJoin} className="card flex flex-col gap-3">
-            <h2 className="text-lg font-semibold text-slate-900">Join with a code</h2>
-            <label htmlFor="invite-code" className="text-xs font-medium text-slate-500">
-              Household code, or the personal invite code from your email
-            </label>
-            <input
-              id="invite-code"
-              required
-              maxLength={16}
-              placeholder="e.g. K7Q2M9XD"
-              value={code}
-              onChange={(e) => setCode(e.target.value.toUpperCase())}
-              className="uppercase tracking-widest"
-            />
-            <button type="submit" disabled={busy || !code.trim()} className="btn-primary">
-              Join
-            </button>
-          </form>
+          <Card asChild className="flex flex-col gap-3">
+            <form onSubmit={handleJoin}>
+              <h2 className="text-lg font-semibold">Join with a code</h2>
+              <FormField label="Household code" description="You can also use the personal invite code from your email.">
+                <Input
+                  id="invite-code"
+                  required
+                  maxLength={16}
+                  placeholder="e.g. K7Q2M9XD"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value.toUpperCase())}
+                  className="uppercase tracking-widest"
+                />
+              </FormField>
+              <Button type="submit" disabled={busy || !code.trim()}>Join</Button>
+            </form>
+          </Card>
         </div>
 
-        {error && <p className="text-sm text-rose-600">{error}</p>}
+        {error && <Feedback>{error}</Feedback>}
 
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-3">
           {onCancel && (
-            <button onClick={onCancel} className="btn-secondary">
+            <Button variant="secondary" onClick={onCancel}>
               Back to dashboard
-            </button>
+            </Button>
           )}
           {onAccount && (
-            <button onClick={onAccount} className="btn-secondary">
+            <Button variant="secondary" onClick={onAccount}>
               Account
-            </button>
+            </Button>
           )}
-          <button onClick={onSignOut} className="btn-secondary">
+          <Button variant="secondary" onClick={onSignOut}>
             Sign out
-          </button>
+          </Button>
         </div>
       </div>
     </div>

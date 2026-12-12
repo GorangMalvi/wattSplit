@@ -4,72 +4,56 @@
 
 @layer base {
   body {
-    @apply bg-slate-50 text-slate-800 antialiased;
-    margin: 0;
+    @apply bg-background font-sans text-foreground antialiased;
   }
 
   #root {
     @apply min-h-screen;
+    padding:
+      env(safe-area-inset-top, 0px)
+      env(safe-area-inset-right, 0px)
+      env(safe-area-inset-bottom, 0px)
+      env(safe-area-inset-left, 0px);
   }
 
-  input,
-  select {
-    @apply rounded-md border border-slate-300 bg-white px-3 py-2 text-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200;
-  }
-
-  button {
-    @apply rounded-md px-4 py-2 text-sm font-medium transition;
-  }
-
-  button:disabled {
-    @apply cursor-not-allowed opacity-60;
-  }
-
-  :is(button, a, summary):focus-visible {
-    @apply outline outline-2 outline-offset-2 outline-indigo-600;
-  }
-
-  /* Headers default to left; kept out of .data-table th so a column's
-     text-right / text-center utility can override it. */
-  th {
-    text-align: left;
+  :is(a, summary):focus-visible {
+    @apply outline outline-2 outline-offset-2 outline-ring;
   }
 }
 
 @layer components {
-  .card {
-    @apply rounded-xl border border-slate-200 bg-white p-5 shadow-sm;
+  [data-slot="sheet-content"] {
+    padding:
+      calc(var(--space-card) + env(safe-area-inset-top, 0px))
+      calc(var(--space-card) + env(safe-area-inset-right, 0px))
+      calc(var(--space-card) + env(safe-area-inset-bottom, 0px))
+      calc(var(--space-card) + env(safe-area-inset-left, 0px));
   }
 
-  .btn-primary {
-    @apply bg-indigo-600 text-white hover:bg-indigo-700;
+  [data-slot="table-container"] {
+    isolation: isolate;
   }
 
-  .btn-secondary {
-    @apply bg-slate-100 text-slate-700 hover:bg-slate-200;
+  [data-slot="table"] > :is(thead, tbody, tfoot) > tr > :first-child:not([colspan]) {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 1;
+    max-inline-size: var(--width-table-key);
+    overflow-wrap: anywhere;
+    background-color: hsl(var(--card));
+    box-shadow: inset -1px 0 hsl(var(--border));
   }
 
-  .btn-danger {
-    @apply bg-rose-50 text-rose-600 hover:bg-rose-100;
+  [data-slot="table"] > thead > tr > :first-child:not([colspan]) {
+    background-color: hsl(var(--muted));
   }
 
-  .table-wrap {
-    @apply w-full overflow-x-auto rounded-lg border border-slate-200;
+  [data-slot="table"] .tabular-nums {
+    white-space: nowrap;
   }
 
-  .data-table {
-    @apply min-w-full divide-y divide-slate-200 text-sm;
-  }
-
-  .data-table th {
-    @apply whitespace-nowrap bg-slate-100 px-4 py-3 font-semibold text-slate-700;
-  }
-
-  .data-table td {
-    @apply px-4 py-3 text-slate-700;
-  }
-
-  .data-table tbody tr:nth-child(even) {
-    @apply bg-slate-50/50;
+  [data-slot="table"] > tfoot > tr > :first-child:not([colspan]),
+  [data-slot="table"] > tbody > tr:hover > :first-child:not([colspan]) {
+    background-color: color-mix(in srgb, hsl(var(--muted)), hsl(var(--card)));
   }
 }

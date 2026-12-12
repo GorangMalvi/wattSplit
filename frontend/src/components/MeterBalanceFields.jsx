@@ -1,3 +1,5 @@
+import { FormField } from '@/components/molecules';
+import { Input } from '@/components/ui';
 import { formatMoney, meterBill } from '../format';
 
 // Prepaid main meter money for a month: opening balance + recharge - closing
@@ -15,11 +17,8 @@ function MeterBalanceFields({
 }) {
   const bill = meterBill(opening, recharge, closing);
   const field = (name, label, value, extra = {}) => (
-    <div className="flex flex-col gap-1">
-      <label htmlFor={`${idPrefix}-${name}`} className="text-xs font-medium text-slate-500">
-        {label}
-      </label>
-      <input
+    <FormField label={label}>
+      <Input
         id={`${idPrefix}-${name}`}
         type="number"
         step="0.01"
@@ -28,27 +27,27 @@ function MeterBalanceFields({
         onChange={(e) => onChange(name, e.target.value)}
         {...extra}
       />
-    </div>
+    </FormField>
   );
 
   return (
-    <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50/60 p-4">
-      <p className="mb-3 text-sm font-medium text-slate-700">
-        Prepaid meter <span className="font-normal text-slate-500">(optional: fills in the Monthly Bill)</span>
+    <div className="mt-4 rounded-lg border border-border bg-muted/60 p-4">
+      <p className="mb-3 text-sm font-medium text-foreground">
+        Prepaid meter <span className="font-normal text-muted-foreground">(optional: fills in the Monthly Bill)</span>
       </p>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         {field('meter_opening_balance', 'Opening balance', opening, { placeholder: 'e.g. 1795.19' })}
         {field('meter_recharge', 'Recharge', recharge, { min: '0', placeholder: 'e.g. 4500' })}
         {field('meter_closing_balance', 'Closing balance', closing, { placeholder: 'e.g. 225.71' })}
       </div>
-      <p className="mt-3 text-sm text-slate-600">
+      <p className="mt-3 text-sm text-muted-foreground">
         {bill === null ? (
           <>
-            {openingHint && <span className="mr-2 text-slate-500">Opening: {openingHint}.</span>}
+            {openingHint && <span className="mr-2 text-muted-foreground">Opening: {openingHint}.</span>}
             Enter all three to work out the bill: opening + recharge − closing.
           </>
         ) : bill < 0 ? (
-          <span className="text-rose-600">
+          <span className="text-destructive">
             The closing balance is more than opening + recharge. Check the numbers.
           </span>
         ) : (

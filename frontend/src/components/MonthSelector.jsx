@@ -1,26 +1,23 @@
+import { Label } from '@/components/ui';
+import { Select } from '@/components/ui/select';
+import { cn } from '@/lib/utils';
 import { formatMonth } from '../format';
 
-function MonthSelector({ months, selectedMonth, onChange }) {
+function MonthSelector({ months, selectedMonth, onChange, className }) {
   return (
-    <div className="flex items-center gap-3">
-      <label htmlFor="month-select" className="text-sm font-medium text-slate-600">
+    <div className={cn('flex min-w-0 items-center gap-3', className)}>
+      <Label htmlFor="month-select">
         Month
-      </label>
-      <select
+      </Label>
+      <Select
         id="month-select"
-        value={selectedMonth || ''}
-        onChange={(e) => onChange(e.target.value)}
-        className="min-h-11 min-w-[8rem]"
-      >
-        <option value="" disabled>
-          Select a month
-        </option>
-        {months.map((m) => (
-          <option key={m.month} value={m.month}>
-            {formatMonth(m.month)}
-          </option>
-        ))}
-      </select>
+        value={selectedMonth}
+        onValueChange={onChange}
+        placeholder="Select a month"
+        disabled={months.length === 0}
+        className="flex-1 sm:w-36 sm:flex-none"
+        options={months.map(({ month }) => ({ value: month, label: formatMonth(month) }))}
+      />
     </div>
   );
 }

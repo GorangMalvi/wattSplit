@@ -1,27 +1,28 @@
+import { Badge, Card } from '@/components/ui';
+import { formatMoney } from '../format';
+
 // detail: optional extra line under the label (e.g. per-meter balances).
 function BalanceCard({ name, balance, detail }) {
   const isPositive = balance > 0;
   const isNegative = balance < 0;
   const colorClass = isPositive
-    ? 'bg-rose-50 text-rose-700 border-rose-200'
+    ? 'bg-destructive/5 text-destructive border-destructive/25'
     : isNegative
-    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-    : 'bg-slate-50 text-slate-700 border-slate-200';
+    ? 'bg-success/5 text-success border-success/25'
+    : 'bg-background text-foreground border-border';
 
   const label = isPositive ? 'Owes' : isNegative ? 'Credit' : 'Settled';
+  const variant = isPositive ? 'destructive' : isNegative ? 'success' : 'secondary';
 
   return (
-    <div className={`rounded-xl border p-4 ${colorClass}`}>
+    <Card className={colorClass}>
       <p className="text-sm font-medium">{name}</p>
       <p className="mt-1 text-xl font-bold tabular-nums">
-        ₹{Math.abs(balance).toLocaleString(undefined, {
-          minimumFractionDigits: 2,
-          maximumFractionDigits: 2,
-        })}
+        {formatMoney(Math.abs(balance))}
       </p>
-      <p className="mt-1 text-xs opacity-80">{label}</p>
+      <Badge className="mt-2" variant={variant}>{label}</Badge>
       {detail && <p className="mt-1 text-xs opacity-80">{detail}</p>}
-    </div>
+    </Card>
   );
 }
 

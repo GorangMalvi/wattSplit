@@ -1,3 +1,6 @@
+import { FormField } from '@/components/molecules';
+import { MonthPicker } from '@/components/molecules/month-picker';
+import { Button, Card, Input } from '@/components/ui';
 import { useState } from 'react';
 import { formatMoney, meterBill } from '../format';
 import MeterBalanceFields from './MeterBalanceFields';
@@ -46,77 +49,74 @@ function NewMonthForm({ months, onCreate, onCancel, loading }) {
   };
 
   return (
-    <form onSubmit={handleSubmit} className="card">
-      <h2 className="mb-4 text-lg font-semibold text-slate-900">New Month</h2>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        <div className="flex flex-col gap-1">
-          <label className="text-xs font-medium text-slate-500">Month</label>
-          <input type="month" required value={form.month} onChange={set('month')} />
+    <Card asChild>
+      <form onSubmit={handleSubmit}>
+        <h2 className="mb-4 text-lg font-semibold text-foreground">New Month</h2>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          <FormField label="Month">
+            <MonthPicker value={form.month} onValueChange={(month) => setForm((current) => ({ ...current, month }))} />
+          </FormField>
+          <FormField label="Main Start Reading">
+            <Input
+              type="number"
+              step="0.01"
+              min="0"
+              placeholder={isFirst ? '0' : 'Previous month’s end'}
+              value={form.main_start_reading}
+              onChange={set('main_start_reading')}
+            />
+          </FormField>
+          <FormField label="Main End Reading">
+            <Input
+              type="number"
+              step="0.01"
+              min="0"
+              value={form.main_end_reading}
+              onChange={set('main_end_reading')}
+            />
+          </FormField>
+          <FormField label="Monthly Bill (amount deducted)">
+            <Input
+              type="number"
+              step="0.01"
+              min="0"
+              value={bill ?? form.monthly_bill}
+              readOnly={bill !== null}
+              title={bill !== null ? 'Worked out from the meter balances below' : undefined}
+              className={bill !== null ? 'bg-background' : ''}
+              onChange={set('monthly_bill')}
+            />
+          </FormField>
+          <FormField label="DG Bill">
+            <Input
+              type="number"
+              step="0.01"
+              min="0"
+              value={form.dg_bill}
+              onChange={set('dg_bill')}
+            />
+          </FormField>
         </div>
-        <div className="flex flex-col gap-1">
-          <label className="text-xs font-medium text-slate-500">Main Start Reading</label>
-          <input
-            type="number"
-            step="0.01"
-            min="0"
-            placeholder={isFirst ? '0' : 'Previous month’s end'}
-            value={form.main_start_reading}
-            onChange={set('main_start_reading')}
-          />
+        <MeterBalanceFields
+          opening={form.meter_opening_balance}
+          recharge={form.meter_recharge}
+          closing={form.meter_closing_balance}
+          onChange={(field, value) => setForm({ ...form, [field]: value })}
+          idPrefix="new-month"
+          openingHint={latest?.meter_closing_balance != null ? `${formatMoney(latest.meter_closing_balance)} carried from ${latest.month}` : null}
+        />
+        <div className="mt-4 flex items-center gap-3">
+          <Button type="submit" disabled={loading || !form.month}>
+            Create Month
+          </Button>
+          {onCancel && (
+            <Button variant="secondary" type="button" onClick={onCancel}>
+              Cancel
+            </Button>
+          )}
         </div>
-        <div className="flex flex-col gap-1">
-          <label className="text-xs font-medium text-slate-500">Main End Reading</label>
-          <input
-            type="number"
-            step="0.01"
-            min="0"
-            value={form.main_end_reading}
-            onChange={set('main_end_reading')}
-          />
-        </div>
-        <div className="flex flex-col gap-1">
-          <label className="text-xs font-medium text-slate-500">Monthly Bill (amount deducted)</label>
-          <input
-            type="number"
-            step="0.01"
-            min="0"
-            value={bill ?? form.monthly_bill}
-            readOnly={bill !== null}
-            title={bill !== null ? 'Worked out from the meter balances below' : undefined}
-            className={bill !== null ? 'bg-slate-50' : ''}
-            onChange={set('monthly_bill')}
-          />
-        </div>
-        <div className="flex flex-col gap-1">
-          <label className="text-xs font-medium text-slate-500">DG Bill</label>
-          <input
-            type="number"
-            step="0.01"
-            min="0"
-            value={form.dg_bill}
-            onChange={set('dg_bill')}
-          />
-        </div>
-      </div>
-      <MeterBalanceFields
-        opening={form.meter_opening_balance}
-        recharge={form.meter_recharge}
-        closing={form.meter_closing_balance}
-        onChange={(field, value) => setForm({ ...form, [field]: value })}
-        idPrefix="new-month"
-        openingHint={latest?.meter_closing_balance != null ? `${formatMoney(latest.meter_closing_balance)} carried from ${latest.month}` : null}
-      />
-      <div className="mt-4 flex items-center gap-3">
-        <button type="submit" disabled={loading || !form.month} className="btn-primary">
-          Create Month
-        </button>
-        {onCancel && (
-          <button type="button" onClick={onCancel} className="btn-secondary">
-            Cancel
-          </button>
-        )}
-      </div>
-    </form>
+      </form>
+    </Card>
   );
 }
 
