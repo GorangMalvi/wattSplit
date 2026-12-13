@@ -105,6 +105,15 @@ npm run aab
 ```
 Needs Android 7.0 or newer (minimum SDK 24), which Play's automatic protection requires. Writes `frontend/android/app/build/outputs/bundle/release/app-release.aab`, signed with the same release key. It's the same app without the GitHub update banner (Play only allows updates through Play). Google's reviewers sign in with **Have a password? Sign in with it**, using an account you create in Supabase (Authentication → Users → Add user, with a password).
 
+### Releasing a new version
+Release only from `main`, after the changes are merged, so every published version is in `main`'s history.
+
+1. On a branch from `main`, set a version **higher than the latest release** in `frontend/package.json` (`npm version X.Y.Z --no-git-tag-version` in `frontend/`). Android's versionCode comes from it (1.4.5 → 10405), and phones only accept a higher one. Merge it.
+2. From `main`, build both: `npm run apk:release` (GitHub, with the update banner) and `npm run aab` (Google Play, without it). Check that both are signed with the existing key (`apksigner verify --print-certs`, SHA-256 `2C:3B:93:FB…`) and that the APK installs over the previous version.
+3. Tag the merge commit `vX.Y.Z` and push the tag.
+4. GitHub release for that tag: attach the APK **twice**, as `wattSplit-vX.Y.Z.apk` and as `wattSplit.apk`. The in-app update banner and https://wattsplit.jugadu.tech/download both use `wattSplit.apk`.
+5. Google Play: upload the `.aab` to the track you want (closed testing, then production).
+
 ### 3. Develop on a phone or emulator (live reload)
 No push or release needed: the app on the device loads the Vite dev server on this PC, and saved changes show up straight away.
 
