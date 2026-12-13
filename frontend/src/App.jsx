@@ -579,6 +579,11 @@ function HouseholdDashboard(navigation) {
     };
   }, [calcData, monthData]);
   const splitRows = calcData?.roommates ?? EMPTY_ROWS;
+  // What went into the prepaid meter in this month's period, when its balances are saved.
+  const meterRecharge =
+    monthData?.meter_recharge === null || monthData?.meter_recharge === undefined || monthData?.meter_recharge === ''
+      ? null
+      : Number(monthData.meter_recharge);
   // Everything roommates recharged this month (recharges holds the selected month's).
   const rechargeTotals = useMemo(() => {
     const totals = { all: 0, main: 0, dg: 0 };
@@ -837,7 +842,7 @@ function HouseholdDashboard(navigation) {
                     )}
 
                     {/* Summary Cards */}
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
+                    <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 2xl:grid-cols-6">
                       <SummaryCard
                         label="Main Units"
                         value={formatNumber(summary.main_units)}
@@ -872,10 +877,14 @@ function HouseholdDashboard(navigation) {
                         value={formatMoney(summary.dg_bill)}
                         subtext="Included in the total bill"
                       />
+                      {/* With meter balances, the month says how much went into the meter in its
+                          period; payments are listed by the calendar month of their date. */}
                       <SummaryCard
-                        label="Total Recharges"
-                        value={formatMoney(rechargeTotals.all)}
-                        subtext={`Main ${formatMoney(rechargeTotals.main)} · DG ${formatMoney(rechargeTotals.dg)} · ${recharges.length} payment${recharges.length === 1 ? '' : 's'}`}
+                        label={meterRecharge === null ? 'Payments this month' : 'Recharged into meter'}
+                        value={formatMoney(meterRecharge ?? rechargeTotals.all)}
+                        subtext={`Payments dated in ${formatMonth(selectedMonth)}: ${formatMoney(rechargeTotals.all)}${
+                          rechargeTotals.dg > 0 ? ` (DG ${formatMoney(rechargeTotals.dg)})` : ''
+                        } · ${recharges.length} payment${recharges.length === 1 ? '' : 's'}`}
                       />
                     </div>
 
@@ -936,7 +945,7 @@ function HouseholdDashboard(navigation) {
                       Selected Month Balances
                     </h2>
                     {selectedMonthBalances.length > 0 ? (
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div className="grid grid-cols-2 gap-3">
                         {selectedMonthBalances.map((b) => (
                           <BalanceCard key={b.id} name={b.name} balance={b.balance} />
                         ))}
@@ -949,7 +958,7 @@ function HouseholdDashboard(navigation) {
                   <Card>
                     <h2 className="mb-4 text-lg font-semibold text-foreground">Balances to Date</h2>
                     {history.length > 0 ? (
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div className="grid grid-cols-2 gap-3">
                         {history.map((h) => (
                           <BalanceCard
                             key={h.roommate_id || h.id}

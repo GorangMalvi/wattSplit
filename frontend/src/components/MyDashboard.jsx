@@ -642,7 +642,7 @@ function MyDashboard({
       {error && <ErrorAlert message={error} />}
       {refreshError && <ErrorAlert message={`Could not refresh the dashboard. ${refreshError}`} onRetry={load} />}
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <BalanceCard name="Balance to date" balance={dash.balance} />
         <SummaryCard
           label={latest ? `Bill · ${formatMonth(latest.month)}` : 'Latest bill'}

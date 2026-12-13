@@ -3,6 +3,7 @@ import {
   TableHeader, TableLabel, TableRow,
 } from '@/components/ui';
 import { useState } from 'react';
+import useNarrowScreen from '../useNarrowScreen';
 import MeterReplacement from './MeterReplacement';
 
 const fmt = (v) => (v === null || v === undefined ? '-' : v.toLocaleString(undefined, { maximumFractionDigits: 2 }));
@@ -16,6 +17,7 @@ const fmt = (v) => (v === null || v === undefined ? '-' : v.toLocaleString(undef
 // canEdit(roommateId): whether this user may change that roommate's readings.
 // mainUnits: the main meter's units this month, for the total row (optional).
 function ReadingsTable({ rows, onUpdate, loading, canEdit = () => true, mainUnits = null }) {
+  const narrow = useNarrowScreen();
   const counted = rows.filter((r) => r.sub_units !== null && r.sub_units !== undefined);
   const totalUnits = counted.reduce((sum, r) => sum + r.sub_units, 0);
   const [drafts, setDrafts] = useState({});
@@ -85,7 +87,7 @@ function ReadingsTable({ rows, onUpdate, loading, canEdit = () => true, mainUnit
     void saveFields(row, { [field]: numeric }, field);
   };
 
-  const input = (row, field, placeholder) => {
+  const input = (row, field, placeholder, className = 'w-32 text-right') => {
     const k = key(row.roommate_id, field);
     return (
       <Input
@@ -104,10 +106,149 @@ function ReadingsTable({ rows, onUpdate, loading, canEdit = () => true, mainUnit
         onKeyDown={(e) => {
           if (e.key === 'Enter') e.currentTarget.blur();
         }}
-        className="w-32 text-right"
+        className={className}
       />
     );
   };
+
+  // Where the month starts: last month's reading, or (none last month) a start reading to type in.
+  // align: 'end' in the table's right-aligned column, 'start' in a phone card.
+  const previousView = (row, editable, align) => {
+    const items = align === 'end' ? 'items-end' : 'items-start';
+    const justify = align === 'end' ? 'justify-end' : 'justify-start';
+    if (!(row.previous_editable && editable)) {
+      return (
+        <span
+          className="tabular-nums"
+          title={
+            !row.previous_editable
+              ? "Last month's reading"
+              : row.start_reading === null
+                ? 'Last known reading'
+                : 'Start reading'
+          }
+        >
+          {fmt(row.previous_reading)}
+        </span>
+      );
+    }
+    return (
+      <div className={`flex flex-col gap-1 ${items}`}>
+        {input(row, 'start_reading', 'Start', align === 'end' ? 'w-32 text-right' : 'w-full')}
+        {zeroTyped(row) ? (
+          <span className={`flex flex-wrap items-center gap-1 text-xs text-warning ${justify}`}>
+            Is this a brand-new meter?
+            <Button variant="secondary" size="sm"
+              onClick={() => saveStart(row, 0, { new_meter: true })}
+              disabled={loading}
+              className="px-2"
+            >
+              Yes, it starts at 0
+            </Button>
+            <Button variant="secondary" size="sm"
+              onClick={() => clearDrafts(row, 'start_reading')}
+              className="px-2"
+            >
+              No
+            </Button>
+          </span>
+        ) : endHeld(row) ? (
+          <span className="text-xs text-warning">
+            Not saved yet: enter what the meter showed at the start, or on moving in
+          </span>
+        ) : (
+          <span className="text-xs text-muted-foreground">
+            No reading last month
+            {row.start_reading === null &&
+              row.fallback_reading !== null &&
+              `, counting from ${fmt(row.fallback_reading)}`}
+          </span>
+        )}
+      </div>
+    );
+  };
+
+  // A replacement needs an earlier reading of the old meter: not offered on someone's first reading
+  // (the backend refuses it there too).
+  const replacement = (row) => row.old_meter_final === null && row.previous_editable && row.fallback_reading === null ? null : (
+    <MeterReplacement
+      name={row.name}
+      previous={row.previous_reading}
+      current={row.current_reading}
+      start={row.start_reading}
+      oldFinal={row.old_meter_final}
+      typedEnd={endDraft(row)}
+      disabled={loading}
+      onSave={(fields) => saveFields(row, fields, 'start_reading', 'current_reading')}
+    />
+  );
+
+  const readOnlyCurrent = (row) => (
+    <span className="tabular-nums">
+      {fmt(row.current_reading)}
+      {row.old_meter_final !== null && (
+        <span className="block text-xs text-muted-foreground">Meter replaced</span>
+      )}
+    </span>
+  );
+
+  const totalsNote = (
+    <>
+      {counted.length < rows.length && `${counted.length} of ${rows.length} roommates have readings`}
+      {mainUnits !== null && counted.length > 0 && (
+        <span className="ml-3">
+          Main meter {fmt(mainUnits)} · Common {fmt(mainUnits - totalUnits)}
+        </span>
+      )}
+    </>
+  );
+
+  // Phones: one card per roommate, so the inputs and links aren't cut off by a sideways-scrolling table.
+  if (narrow) {
+    return (
+      <div className="space-y-3">
+        {rows.map((row) => {
+          const editable = canEdit(row.roommate_id);
+          return (
+            <section
+              key={row.roommate_id}
+              aria-label={`${row.name} readings`}
+              className="rounded-lg border border-border p-3"
+            >
+              <div className="flex items-baseline justify-between gap-3">
+                <h3 className="min-w-0 truncate font-medium text-foreground">{row.name}</h3>
+                <span className="shrink-0 text-sm text-muted-foreground">
+                  <span className="font-semibold tabular-nums text-foreground">{fmt(row.sub_units)}</span> units
+                </span>
+              </div>
+              <div className="mt-3 grid grid-cols-2 gap-3">
+                <div className="flex min-w-0 flex-col gap-1">
+                  <span className="text-xs text-muted-foreground">Previous</span>
+                  {previousView(row, editable, 'start')}
+                </div>
+                <div className="flex min-w-0 flex-col gap-1">
+                  <span className="text-xs text-muted-foreground">Current</span>
+                  {editable ? input(row, 'current_reading', undefined, 'w-full') : readOnlyCurrent(row)}
+                </div>
+              </div>
+              {editable && <div className="mt-2">{replacement(row)}</div>}
+            </section>
+          );
+        })}
+        {rows.length === 0 && (
+          <p className="py-6 text-center text-sm text-muted-foreground">No active roommates for this month.</p>
+        )}
+        {rows.length > 0 && (
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded-lg bg-muted/50 px-3 py-2">
+            <span className="text-sm font-semibold text-foreground">
+              Total {counted.length ? fmt(totalUnits) : '-'} units
+            </span>
+            <span className="text-xs text-muted-foreground">{totalsNote}</span>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <TableContainer>
@@ -126,76 +267,16 @@ function ReadingsTable({ rows, onUpdate, loading, canEdit = () => true, mainUnit
             return (
               <TableRow key={row.roommate_id}>
                 <TableCell className="font-medium"><TableLabel>{row.name}</TableLabel></TableCell>
-                <TableCell className="text-right tabular-nums">
-                  {row.previous_editable && editable ? (
-                    <div className="flex flex-col items-end gap-1">
-                      {input(row, 'start_reading', 'Start')}
-                      {zeroTyped(row) ? (
-                        <span className="flex flex-wrap items-center justify-end gap-1 text-xs text-warning">
-                          Is this a brand-new meter?
-                          <Button variant="secondary" size="sm"
-                            onClick={() => saveStart(row, 0, { new_meter: true })}
-                            disabled={loading}
-                            className="px-2"
-                          >
-                            Yes, it starts at 0
-                          </Button>
-                          <Button variant="secondary" size="sm"
-                            onClick={() => clearDrafts(row, 'start_reading')}
-                            className="px-2"
-                          >
-                            No
-                          </Button>
-                        </span>
-                      ) : endHeld(row) ? (
-                        <span className="text-xs text-warning">
-                          Not saved yet: enter what the meter showed at the start, or on moving in
-                        </span>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">
-                          No reading last month
-                          {row.start_reading === null &&
-                            row.fallback_reading !== null &&
-                            `, counting from ${fmt(row.fallback_reading)}`}
-                        </span>
-                      )}
-                    </div>
-                  ) : (
-                    <span
-                      title={
-                        !row.previous_editable
-                          ? "Last month's reading"
-                          : row.start_reading === null
-                            ? 'Last known reading'
-                            : 'Start reading'
-                      }
-                    >
-                      {fmt(row.previous_reading)}
-                    </span>
-                  )}
-                </TableCell>
+                <TableCell className="text-right">{previousView(row, editable, 'end')}</TableCell>
                 <TableCell className="text-right">
                   {editable ? (
-                    <div className="flex flex-col items-end gap-1">
+                    // "Meter replaced?" beside the input rather than under it, so rows stay one line tall.
+                    <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+                      {replacement(row)}
                       {input(row, 'current_reading')}
-                      <MeterReplacement
-                        name={row.name}
-                        previous={row.previous_reading}
-                        current={row.current_reading}
-                        start={row.start_reading}
-                        oldFinal={row.old_meter_final}
-                        typedEnd={endDraft(row)}
-                        disabled={loading}
-                        onSave={(fields) => saveFields(row, fields, 'start_reading', 'current_reading')}
-                      />
                     </div>
                   ) : (
-                    <span className="tabular-nums">
-                      {fmt(row.current_reading)}
-                      {row.old_meter_final !== null && (
-                        <span className="block text-xs text-muted-foreground">Meter replaced</span>
-                      )}
-                    </span>
+                    readOnlyCurrent(row)
                   )}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">{fmt(row.sub_units)}</TableCell>
@@ -215,13 +296,7 @@ function ReadingsTable({ rows, onUpdate, loading, canEdit = () => true, mainUnit
             <TableRow>
               <TableCell className="font-semibold text-foreground">Total</TableCell>
               <TableCell colSpan={2} className="text-right text-xs text-muted-foreground">
-                {counted.length < rows.length &&
-                  `${counted.length} of ${rows.length} roommates have readings`}
-                {mainUnits !== null && counted.length > 0 && (
-                  <span className="ml-3">
-                    Main meter {fmt(mainUnits)} · Common {fmt(mainUnits - totalUnits)}
-                  </span>
-                )}
+                {totalsNote}
               </TableCell>
               <TableCell className="text-right font-semibold tabular-nums text-foreground">
                 {counted.length ? fmt(totalUnits) : '-'}
