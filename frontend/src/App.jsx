@@ -20,6 +20,7 @@ import LoadingSpinner from './components/LoadingSpinner';
 import ErrorAlert from './components/ErrorAlert';
 import MyDashboard, { LinkRoommateCard } from './components/MyDashboard';
 import HouseholdNavigation from './components/HouseholdNavigation';
+import useNarrowScreen from './useNarrowScreen';
 
 // Mirrors calc._roommate_is_active on the backend.
 function isActiveIn(roommate, month) {
@@ -63,17 +64,19 @@ function App(props) {
   );
 }
 
+// Grey blocks in the shape of the summary cards and the readings, while a month loads.
 function MonthSkeleton() {
   return (
-    <Card role="status">
+    <div role="status" className="space-y-section">
       <span className="sr-only">Loading billing month</span>
-      <div className="space-y-3">
-        <div className="grid gap-3 sm:grid-cols-3">
-          {[1, 2, 3].map((item) => <Skeleton key={item} className="h-24" />)}
-        </div>
-        <Skeleton className="h-52" />
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 2xl:grid-cols-6">
+        {[1, 2, 3, 4].map((item) => <Skeleton key={item} className="h-24 rounded-lg" />)}
       </div>
-    </Card>
+      <Card className="space-y-3">
+        <Skeleton className="h-6 w-40" />
+        {[1, 2, 3].map((item) => <Skeleton key={item} className="h-14" />)}
+      </Card>
+    </div>
   );
 }
 
@@ -113,6 +116,8 @@ function HouseholdDashboard(navigation) {
   const [error, setError] = useState(null);
   const [roommateSaving, setRoommateSaving] = useState(false);
   const [roommateError, setRoommateError] = useState(null);
+  const [showSummaryDetails, setShowSummaryDetails] = useState(false);
+  const narrow = useNarrowScreen();
   const [readingError, setReadingError] = useState(null); // shown by the readings, far below the top alert
   const [showNewMonth, setShowNewMonth] = useState(false);
   const [showImport, setShowImport] = useState(false);
@@ -801,7 +806,7 @@ function HouseholdDashboard(navigation) {
             )}
 
             {!monthsLoaded ? (
-              !loadErrors.months && <LoadingSpinner />
+              !loadErrors.months && <MonthSkeleton />
             ) : months.length === 0 ? !isOwner && (
               <Card>
                 <p className="text-sm text-muted-foreground">
@@ -841,51 +846,69 @@ function HouseholdDashboard(navigation) {
                       </div>
                     )}
 
-                    {/* Summary Cards */}
-                    <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 2xl:grid-cols-6">
-                      <SummaryCard
-                        label="Main Units"
-                        value={formatNumber(summary.main_units)}
-                        subtext={`Start: ${formatNumber(monthData?.main_start_reading, 2)} → End: ${formatNumber(
-                          monthData?.main_end_reading,
-                          2
-                        )}`}
-                      />
-                      <SummaryCard
-                        label="Common Units"
-                        value={formatNumber(summary.common_units)}
-                        subtext={
-                          summary.common_units == null
-                            ? 'Main units − roommates’ units, once readings are in'
-                            : summary.units_mismatch > 0
-                              ? `None: roommates ${formatNumber(summary.sub_units_total)} > main ${formatNumber(summary.main_units)}`
-                              : `${formatNumber(summary.main_units)} main − ${formatNumber(summary.sub_units_total)} roommates · ${formatNumber(summary.common_share)} each (${summary.active_roommates} people)`
-                        }
-                      />
-                      <SummaryCard
-                        label="Rate per Unit"
-                        value={formatMoney(summary.rate_per_unit)}
-                        subtext={summary.units_mismatch > 0 ? 'Monthly bill ÷ roommates’ units' : 'Monthly bill ÷ main units'}
-                      />
-                      <SummaryCard
-                        label="Total electricity bill"
-                        value={formatMoney(summary.total_bill)}
-                        subtext="Includes main meter and DG"
-                      />
-                      <SummaryCard
-                        label="DG portion"
-                        value={formatMoney(summary.dg_bill)}
-                        subtext="Included in the total bill"
-                      />
-                      {/* With meter balances, the month says how much went into the meter in its
-                          period; payments are listed by the calendar month of their date. */}
-                      <SummaryCard
-                        label={meterRecharge === null ? 'Payments this month' : 'Recharged into meter'}
-                        value={formatMoney(meterRecharge ?? rechargeTotals.all)}
-                        subtext={`Payments dated in ${formatMonth(selectedMonth)}: ${formatMoney(rechargeTotals.all)}${
-                          rechargeTotals.dg > 0 ? ` (DG ${formatMoney(rechargeTotals.dg)})` : ''
-                        } · ${recharges.length} payment${recharges.length === 1 ? '' : 's'}`}
-                      />
+                    {/* Summary cards. On phones the two detail cards (common units, DG) wait behind
+                        "Show details", so the readings and payments start higher up. */}
+                    <div className="space-y-2">
+                      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 2xl:grid-cols-6">
+                        <SummaryCard
+                          label="Main units"
+                          value={formatNumber(summary.main_units)}
+                          subtext={`Start: ${formatNumber(monthData?.main_start_reading, 2)} → End: ${formatNumber(
+                            monthData?.main_end_reading,
+                            2
+                          )}`}
+                        />
+                        {(!narrow || showSummaryDetails) && (
+                          <SummaryCard
+                            label="Common units"
+                            value={formatNumber(summary.common_units)}
+                            subtext={
+                              summary.common_units == null
+                                ? 'Main units − roommates’ units, once readings are in'
+                                : summary.units_mismatch > 0
+                                  ? `None: roommates ${formatNumber(summary.sub_units_total)} > main ${formatNumber(summary.main_units)}`
+                                  : `${formatNumber(summary.main_units)} main − ${formatNumber(summary.sub_units_total)} roommates · ${formatNumber(summary.common_share)} each (${summary.active_roommates} people)`
+                            }
+                          />
+                        )}
+                        <SummaryCard
+                          label="Rate per unit"
+                          value={formatMoney(summary.rate_per_unit)}
+                          subtext={summary.units_mismatch > 0 ? 'Monthly bill ÷ roommates’ units' : 'Monthly bill ÷ main units'}
+                        />
+                        <SummaryCard
+                          label="Total electricity bill"
+                          value={formatMoney(summary.total_bill)}
+                          subtext="Includes main meter and DG"
+                        />
+                        {(!narrow || showSummaryDetails) && (
+                          <SummaryCard
+                            label="DG portion"
+                            value={formatMoney(summary.dg_bill)}
+                            subtext="Included in the total bill"
+                          />
+                        )}
+                        {/* With meter balances, the month says how much went into the meter in its
+                            period; payments are listed by the calendar month of their date. */}
+                        <SummaryCard
+                          label={meterRecharge === null ? 'Payments this month' : 'Recharged into meter'}
+                          value={formatMoney(meterRecharge ?? rechargeTotals.all)}
+                          subtext={`Payments dated in ${formatMonth(selectedMonth)}: ${formatMoney(rechargeTotals.all)}${
+                            rechargeTotals.dg > 0 ? ` (DG ${formatMoney(rechargeTotals.dg)})` : ''
+                          } · ${recharges.length} payment${recharges.length === 1 ? '' : 's'}`}
+                        />
+                      </div>
+                      {narrow && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          aria-expanded={showSummaryDetails}
+                          onClick={() => setShowSummaryDetails((shown) => !shown)}
+                          className="px-2 text-primary"
+                        >
+                          {showSummaryDetails ? 'Hide details' : 'Show details: common units, DG'}
+                        </Button>
+                      )}
                     </div>
 
                     {/* Readings */}

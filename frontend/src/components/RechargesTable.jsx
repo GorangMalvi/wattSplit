@@ -145,12 +145,12 @@ function RechargesTable({ recharges, roommates, month, onSave, onDelete, loading
       </>
     );
 
-  // Phones: one card per payment instead of a six-column table that scrolls sideways.
+  // Phones: one row per payment instead of a six-column table that scrolls sideways.
   const cards = (
-    <ul className="space-y-2">
+    <ul className="divide-y divide-border">
       {recharges.map((r) =>
         isEditing(r.id) ? (
-          <li key={r.id} className="space-y-3 rounded-lg border border-border bg-accent/50 p-3">
+          <li key={r.id} className="space-y-3 rounded-lg bg-accent/50 p-3">
             <FormField label="Date">{editDate('w-full')}</FormField>
             <FormField label="Roommate">{editRoommate('w-full')}</FormField>
             <FormField label="Amount (₹)">{editAmount('w-full')}</FormField>
@@ -159,7 +159,7 @@ function RechargesTable({ recharges, roommates, month, onSave, onDelete, loading
             <div>{editActions}</div>
           </li>
         ) : (
-          <li key={r.id} className="rounded-lg border border-border p-3">
+          <li key={r.id} className="py-3 first:pt-0">
             <div className="flex items-baseline justify-between gap-3">
               <span className="min-w-0 truncate font-medium text-foreground">{roommateName(r.roommate_id)}</span>
               <span className="shrink-0 font-semibold tabular-nums text-foreground">{formatMoney(r.amount)}</span>

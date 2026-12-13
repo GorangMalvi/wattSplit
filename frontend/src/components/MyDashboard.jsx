@@ -1,6 +1,6 @@
 import { FormField } from '@/components/molecules';
 import {
-  Button, Card, Input, Label, Table, TableBody, TableCell,
+  Button, Card, Input, Label, Skeleton, Table, TableBody, TableCell,
   TableContainer, TableHead, TableHeader, TableRow,
 } from '@/components/ui';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -10,7 +10,6 @@ import { useHouseholdApi } from '../householdApi';
 import { formatMoney, formatMonth, formatNumber, today } from '../format';
 import BalanceCard from './BalanceCard';
 import ErrorAlert from './ErrorAlert';
-import LoadingSpinner from './LoadingSpinner';
 import MeterBadge, { METERS } from './MeterBadge';
 import MeterReplacement from './MeterReplacement';
 import SettleUpCard from './SettleUpCard';
@@ -578,7 +577,18 @@ function MyDashboard({
   };
 
   if (refreshError && !dash) return <ErrorAlert message={refreshError} onRetry={load} />;
-  if (!dash) return <LoadingSpinner />;
+  if (!dash) {
+    // Grey blocks in the shape of the dashboard while it loads.
+    return (
+      <div role="status" className="space-y-section">
+        <span className="sr-only">Loading your dashboard</span>
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+          {[1, 2, 3, 4].map((item) => <Skeleton key={item} className="h-24 rounded-lg" />)}
+        </div>
+        <Skeleton className="h-48 rounded-lg" />
+      </div>
+    );
+  }
 
   const { roommate, months } = dash;
   const billed = months.filter((m) => m.billed);

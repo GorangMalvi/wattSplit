@@ -9,6 +9,7 @@ function PopoverContent({ className, ...props }) {
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Content
+        data-slot="popover-content"
         align="start"
         sideOffset={6}
         collisionPadding={12}

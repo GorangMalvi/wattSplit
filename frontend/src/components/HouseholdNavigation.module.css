@@ -6,9 +6,15 @@
 }
 
 .header {
-  @apply sticky z-40 border-b border-border bg-background px-4 md:px-6 lg:px-8;
+  @apply sticky z-40 bg-background px-4 md:px-6 lg:px-8;
   top: var(--header-safe-inset);
   padding-block: var(--header-padding-top) var(--header-padding-bottom);
+  /* Flat and seamless with the status bar at the top; a soft shadow once the page scrolls under it. */
+  transition: box-shadow 200ms ease;
+}
+
+.header[data-scrolled] {
+  box-shadow: 0 6px 16px -10px hsl(var(--foreground) / 0.25);
 }
 
 .header::before {
@@ -72,7 +78,20 @@
 }
 
 .drawerLinks .drawerLink {
-  @apply justify-start text-start;
+  @apply justify-start gap-3 text-start text-base md:text-sm;
+}
+
+.drawerLinks .drawerLink[aria-current='page'] {
+  @apply bg-accent font-semibold text-accent-foreground;
+}
+
+/* Two classes, so it outranks the button's own 16px icon size. */
+.drawerLink .drawerIcon {
+  @apply size-5 shrink-0 text-muted-foreground;
+}
+
+.drawerLink[aria-current='page'] .drawerIcon {
+  @apply text-primary;
 }
 
 .signOut {

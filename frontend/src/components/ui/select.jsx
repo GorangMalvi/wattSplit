@@ -25,6 +25,7 @@ export function Select({ value, options, onValueChange, name, required, disabled
       </SelectPrimitive.Trigger>
       <SelectPrimitive.Portal>
         <SelectPrimitive.Content
+          data-slot="select-content"
           position="popper"
           align="start"
           sideOffset={6}
