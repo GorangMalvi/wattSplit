@@ -306,6 +306,13 @@ function Root() {
           setHouseholds((current) => current.filter((h) => h.id !== active.id));
           setNotice({ tone: 'success', text: `Deleted "${active.name}".` });
         }}
+        onHouseholdLeft={() => {
+          setHouseholds((current) => current.filter((h) => h.id !== active.id));
+          setNotice({ tone: 'success', text: `You left "${active.name}".` });
+        }}
+        onJoinCodeChanged={(code) => {
+          setHouseholds((current) => current.map((h) => (h.id === active.id ? { ...h, invite_code: code } : h)));
+        }}
       />
     </Suspense>
   );

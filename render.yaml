@@ -49,6 +49,28 @@ services:
     autoDeploy: true
     domains:
       - wattsplit.jugadu.tech
+    headers:
+      # Browser hardening. The page's Content-Security-Policy is a <meta> tag
+      # added at build time (frontend/vite.config.js); frame-ancestors only
+      # works as a header, so it is here.
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: Content-Security-Policy
+        value: "frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
+      - path: /*
+        name: Strict-Transport-Security
+        value: max-age=31536000
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /*
+        name: Permissions-Policy
+        value: microphone=(self), camera=(), geolocation=(), payment=()
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
     routes:
       # Shareable app download: always the newest release's wattSplit.apk.
       - type: redirect

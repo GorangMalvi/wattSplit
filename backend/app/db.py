@@ -264,6 +264,61 @@ def make_owner(hid: UUID, user_id: str, roommate_id: int) -> str:
         return target["name"]
 
 
+def list_members(hid: UUID) -> List[Dict[str, Any]]:
+    """Everyone who has joined, owner first, with a masked email (for the owner's members list)."""
+    rows = _fetch(
+        """
+        SELECT m.user_id::text AS user_id, m.role, m.joined_at, u.email, r.id AS roommate_id, r.name AS roommate
+        FROM household_members m
+        LEFT JOIN auth.users u ON u.id = m.user_id
+        LEFT JOIN roommates r ON r.household_id = m.household_id AND r.user_id = m.user_id
+        WHERE m.household_id = %s
+        ORDER BY (m.role = 'owner') DESC, m.joined_at
+        """,
+        (hid,),
+    )
+    return [{**r, "email": mask_email(r["email"]) if r["email"] else None} for r in rows]
+
+
+def remove_member(hid: UUID, user_id: str) -> bool:
+    """
+    Take a login out of the household: its membership goes and its roommate is
+    unlinked (the roommate, readings and payments stay). Payments waiting for
+    this login to confirm wait for whoever is linked to that roommate next.
+    False if they aren't a member. Owners can't be removed (hand over first).
+    """
+    with _pool.connection() as conn, conn.transaction():
+        lock_household(conn, hid)
+        row = conn.execute(
+            "SELECT role FROM household_members WHERE household_id = %s AND user_id = %s", (hid, user_id)
+        ).fetchone()
+        if row is None:
+            return False
+        if row["role"] == "owner":
+            raise AccountError(409, "The owner can't be removed. Make someone else the owner first.")
+        conn.execute(
+            """
+            UPDATE settlements SET receiver_user_id = NULL
+            WHERE household_id = %s AND receiver_user_id = %s AND status = 'verifying'
+            """,
+            (hid, user_id),
+        )
+        conn.execute("UPDATE roommates SET user_id = NULL WHERE household_id = %s AND user_id = %s", (hid, user_id))
+        conn.execute("DELETE FROM household_members WHERE household_id = %s AND user_id = %s", (hid, user_id))
+    return True
+
+
+def new_join_code(hid: UUID) -> str:
+    """Replace the household's join code; the old one stops working at once."""
+    with _pool.connection() as conn, conn.transaction():
+        while True:
+            code = _new_invite_code()
+            if conn.execute("SELECT 1 FROM households WHERE invite_code = %s", (code,)).fetchone() is None:
+                break
+        conn.execute("UPDATE households SET invite_code = %s WHERE id = %s", (code, hid))
+    return code
+
+
 def get_membership(user_id: str, household_id: UUID) -> Optional[Dict[str, Any]]:
     """
     ``{"role": "owner" | "member", "roommate_id": int | None}`` (the roommate
@@ -676,7 +731,7 @@ class InviteError(ValueError):
         self.status = status
 
 
-def _mask_email(email: str) -> str:
+def mask_email(email: str) -> str:
     name, _, domain = email.partition("@")
     return f"{name[:2]}{'*' * max(len(name) - 2, 1)}@{domain}"
 
@@ -756,7 +811,7 @@ def accept_invite(code: str, user_id: str, email: Optional[str]) -> Dict[str, An
         invite = _usable_invite(conn, code, accepting_user=user_id)
         if (email or "").strip().lower() != invite["email"]:
             raise InviteError(
-                403, f"This invite is for {_mask_email(invite['email'])}. Sign in with that email to accept it."
+                403, f"This invite is for {mask_email(invite['email'])}. Sign in with that email to accept it."
             )
         hid = invite["household_id"]
         if invite["accepted_at"] is not None:
@@ -982,7 +1037,7 @@ def _settlement(conn, hid: UUID, sid: int) -> Optional[Dict[str, Any]]:
 
 def _masked_login(conn, user_id: str) -> Optional[str]:
     row = conn.execute("SELECT email FROM auth.users WHERE id = %s", (user_id,)).fetchone()
-    return _mask_email(row["email"]) if row and row["email"] else None
+    return mask_email(row["email"]) if row and row["email"] else None
 
 
 def add_settlement(hid: UUID, date: str, from_roommate_id: int, to_roommate_id: int, amount: float,

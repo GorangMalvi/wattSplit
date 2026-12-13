@@ -170,6 +170,20 @@ def generate_month_report(month: str, data: HouseholdData) -> bytes:
     for col_idx in range(1, len(headers) + 1):
         ws.column_dimensions[get_column_letter(col_idx)].width = 18
 
+    _no_formulas(wb)
     buf = BytesIO()
     wb.save(buf)
     return buf.getvalue()
+
+
+def _no_formulas(wb: Workbook) -> None:
+    """
+    The report has no formulas of its own, so any cell openpyxl took for one is
+    user text (a name or note starting with "="). Keep it as text so Excel
+    never runs it.
+    """
+    for ws in wb.worksheets:
+        for row in ws.iter_rows():
+            for cell in row:
+                if cell.data_type == "f":
+                    cell.data_type = "s"

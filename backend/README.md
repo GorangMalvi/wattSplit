@@ -42,7 +42,7 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 Settings come from the repo-root `.env` (see `.env.example`): `SUPABASE_URL`,
 `DATABASE_URL`, and `SUPABASE_JWT_SECRET` for legacy-secret projects only.
 
-Interactive docs: `http://127.0.0.1:8000/docs`.
+Interactive docs: `http://127.0.0.1:8000/docs`, only when `API_DOCS=1` is set (they are off on the live server).
 
 ## Auth
 

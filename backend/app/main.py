@@ -11,6 +11,7 @@ login is linked to (see ``/api/me``).
 from __future__ import annotations
 
 import html
+import logging
 import os
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -20,9 +21,11 @@ from uuid import UUID
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Path, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import calc, db, dev_login, export, mailer, meter_report, settlement_mail, settlements, voice
+from . import calc, db, dev_login, export, mailer, meter_report, ratelimit, settlement_mail, settlements, voice
 from .auth import current_claims, current_user_id
 from .models import (
     AccountOut,
@@ -36,6 +39,8 @@ from .models import (
     InviteLookup,
     InviteOut,
     InviteSent,
+    JoinCodeOut,
+    MemberOut,
     LinkRoommate,
     MeOut,
     MeterReportResult,
@@ -73,11 +78,30 @@ async def lifespan(app: FastAPI):
     db.close_pool()
 
 
-app = FastAPI(title="Electricity Bill Splitter", lifespan=lifespan)
+# The interactive API docs list every route; only serve them where API_DOCS=1 (local development).
+_DOCS = os.environ.get("API_DOCS", "").strip().lower() in ("1", "true", "yes")
+app = FastAPI(
+    title="Electricity Bill Splitter",
+    lifespan=lifespan,
+    docs_url="/docs" if _DOCS else None,
+    redoc_url="/redoc" if _DOCS else None,
+    openapi_url="/openapi.json" if _DOCS else None,
+)
 
-# CORS for the Vite dev server and the Android app (Capacitor serves it from
-# https://localhost). Extra origins: comma-separated CORS_ORIGINS.
-CORS_ORIGINS = ["http://localhost:5173", "https://localhost"] + [
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+    """
+    422 without echoing the rejected input: it can be huge, private, or not
+    even valid JSON (Infinity), which would turn the 422 into a 500.
+    """
+    errors = [{"type": e.get("type"), "loc": list(e.get("loc", ())), "msg": e.get("msg")} for e in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": errors})
+
+
+# CORS for the Android app (Capacitor serves it from https://localhost). The
+# Vite dev server proxies /api, so it needs no entry. Extra origins (the web
+# app's domain): comma-separated CORS_ORIGINS.
+CORS_ORIGINS = ["https://localhost"] + [
     o.strip() for o in os.environ.get("CORS_ORIGINS", "").split(",") if o.strip()
 ]
 
@@ -88,6 +112,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+log = logging.getLogger("uvicorn.error")
 
 MonthParam = Annotated[str, Path(pattern=r"^\d{4}-\d{2}$")]
 UserId = Annotated[str, Depends(current_user_id)]
@@ -187,7 +213,47 @@ def list_households(user_id: UserId):
 
 @app.post("/api/households", response_model=HouseholdOut, status_code=201)
 def create_household(payload: HouseholdCreate, user_id: UserId):
+    ratelimit.check(ratelimit.household_creates, user_id, "You've created a lot of households today. Try again tomorrow.")
     return db.create_household(user_id, payload.name)
+
+
+@app.get("/api/household/members", response_model=List[MemberOut])
+def list_members(hid: OwnedHouseholdId):
+    """Owner: everyone who has joined the household (emails masked)."""
+    return db.list_members(hid)
+
+
+@app.delete("/api/household/members/{user_id}", status_code=204)
+def remove_member(user_id: UUID, member: CurrentMember):
+    """Owner: take someone out of the household. Their roommate and its history stay, unlinked."""
+    if not member.is_owner:
+        raise HTTPException(status_code=403, detail="Only the household owner can remove members")
+    try:
+        removed = db.remove_member(member.hid, str(user_id))
+    except db.AccountError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc))
+    if not removed:
+        raise HTTPException(status_code=404, detail="Not a member of this household")
+    return None
+
+
+@app.delete("/api/household/membership", status_code=204)
+def leave_household(member: CurrentMember):
+    """Leave the household yourself. The owner hands it over (or deletes it) instead."""
+    if member.is_owner:
+        raise HTTPException(status_code=409, detail="You own this household. Make someone else the owner first, or delete it.")
+    try:
+        db.remove_member(member.hid, member.user_id)
+    except db.AccountError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc))
+    return None
+
+
+@app.post("/api/household/join-code", response_model=JoinCodeOut)
+def new_join_code(hid: OwnedHouseholdId):
+    """Owner: replace the household's join code (e.g. after it was shared too widely)."""
+    ratelimit.check(ratelimit.join_code_changes, str(hid))
+    return {"invite_code": db.new_join_code(hid)}
 
 
 @app.delete("/api/household", status_code=204)
@@ -237,6 +303,7 @@ def delete_account(claims: Annotated[dict, Depends(current_claims)],
 @app.post("/api/households/join", response_model=HouseholdOut)
 def join_household(payload: HouseholdJoin, claims: Annotated[dict, Depends(current_claims)]):
     """Join with the household's code, or with a personal invite code."""
+    ratelimit.check(ratelimit.join_attempts, claims["sub"])
     household = db.join_household(claims["sub"], payload.invite_code)
     if household is not None:
         return household
@@ -296,8 +363,10 @@ def _send_invite_email(invite: dict) -> Optional[str]:
             invite["email"], f"You're invited to {household} on wattSplit", text, html=body,
             category="Roommate invite",
         )
-    except Exception as exc:  # Mailtrap/SDK errors: report, the owner can share the link instead
-        return str(exc)[:200] or type(exc).__name__
+    except Exception as exc:  # Mailtrap/SDK errors: the owner can share the link instead
+        # The service's own message can name accounts or settings, so it stays in the server log.
+        log.warning("Invite email failed: %s", type(exc).__name__)
+        return "The email service is unavailable right now"
     if not getattr(result, "success", None) and not (isinstance(result, dict) and result.get("success")):
         return "The email service didn't accept the message"
     return None
@@ -315,6 +384,8 @@ def invite_roommate(roommate_id: int, payload: InviteCreate, member: CurrentMemb
         raise HTTPException(status_code=409, detail=f"{roommate['name']} has already joined")
     if payload.email.strip().lower() == (db.user_email(member.user_id) or "").strip().lower():
         raise HTTPException(status_code=422, detail="That's your own email. Invite the roommate on theirs.")
+    ratelimit.check(ratelimit.invite_emails, member.user_id,
+                    "You've sent a lot of invites today. Share the link or code instead, or try tomorrow.")
     invite = db.create_invite(member.hid, roommate_id, payload.email, member.user_id)
     out = _invite_out(invite, _app_url())
     error = _send_invite_email({**invite, "link": out["link"]})
@@ -335,17 +406,21 @@ def revoke_invite(invite_id: int, hid: OwnedHouseholdId):
 
 
 @app.get("/api/invites/lookup/{code}", response_model=InviteLookup)
-def lookup_invite(code: str = Path(..., min_length=4, max_length=16)):
-    """No sign-in needed: lets an invite link greet the person before they log in."""
+def lookup_invite(request: Request, code: str = Path(..., min_length=4, max_length=16)):
+    """No sign-in needed: lets an invite link greet the person before they log in (email masked)."""
+    ratelimit.check(ratelimit.invite_lookups, ratelimit.client_ip(request))
+    ratelimit.check(ratelimit.invite_lookups_total, "all")
     try:
         invite = db.lookup_invite(code)
     except db.InviteError as exc:
         raise HTTPException(status_code=exc.status, detail=str(exc))
-    return {"household": invite["household"], "roommate": invite["roommate"], "email": invite["email"]}
+    return {"household": invite["household"], "roommate": invite["roommate"],
+            "email": db.mask_email(invite["email"])}
 
 
 @app.post("/api/invites/accept", response_model=HouseholdOut)
 def accept_invite(payload: InviteAccept, claims: Annotated[dict, Depends(current_claims)]):
+    ratelimit.check(ratelimit.join_attempts, claims["sub"])
     try:
         return db.accept_invite(payload.code, claims["sub"], claims.get("email"))
     except db.InviteError as exc:
@@ -554,15 +629,31 @@ def delete_month(month: MonthParam, hid: OwnedHouseholdId):
 MAX_REPORT_BYTES = 2 * 1024 * 1024
 
 
+async def _read_body(request: Request, limit: int, too_large: str) -> bytes:
+    """The raw body, refused with 413 as soon as it passes ``limit`` bytes (never read whole first)."""
+    length = request.headers.get("content-length")
+    if length is not None:
+        try:
+            declared = int(length)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid Content-Length")
+        if declared > limit:
+            raise HTTPException(status_code=413, detail=too_large)
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > limit:
+            raise HTTPException(status_code=413, detail=too_large)
+    return bytes(body)
+
+
 @app.post("/api/meter-report", response_model=MeterReportResult)
 async def import_meter_report(request: Request, hid: OwnedHouseholdId, dry_run: bool = Query(False)):
     """
     Owner: upload the meter provider's Monthly Consumption Report (.xlsx, sent
     as the raw request body). ``dry_run=true`` only previews what would change.
     """
-    content = await request.body()
-    if len(content) > MAX_REPORT_BYTES:
-        raise HTTPException(status_code=413, detail="The report file is too large (max 2 MB)")
+    content = await _read_body(request, MAX_REPORT_BYTES, "The report file is too large (max 2 MB)")
     try:
         months = await run_in_threadpool(meter_report.parse, content)
     except meter_report.ReportError as exc:
@@ -836,11 +927,9 @@ async def voice_payment(
         raise HTTPException(status_code=503, detail="Voice entry isn't set up on this server")
     if not voice.allow(member.user_id):
         raise HTTPException(status_code=429, detail="Too many recordings. Wait a minute and try again.")
-    content = await request.body()
+    content = await _read_body(request, MAX_VOICE_BYTES, "The recording is too long")
     if not content:
         raise HTTPException(status_code=422, detail="The recording is empty")
-    if len(content) > MAX_VOICE_BYTES:
-        raise HTTPException(status_code=413, detail="The recording is too long")
     try:
         text = await run_in_threadpool(voice.transcribe, content, request.headers.get("content-type", ""))
     except voice.VoiceError as exc:

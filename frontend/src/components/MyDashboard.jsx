@@ -75,6 +75,7 @@ function LinkRoommateCard({ roommates, isOwner = false, onLinked }) {
           </Label>
           <Input
             id="self-name"
+            maxLength={80}
             placeholder="Your name"
             value={name}
             disabled={saving}
@@ -416,6 +417,7 @@ function PaymentForm({ roommateId, onSaved, voiceEnabled = false, biggestPayment
         <FormField label="Note (optional)">
           <Input
             id="pay-notes"
+            maxLength={500}
             placeholder="e.g. UPI to owner"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}

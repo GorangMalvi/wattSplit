@@ -110,6 +110,7 @@ function RechargesTable({ recharges, roommates, month, onSave, onDelete, loading
     <Input
       type="text"
       aria-label="Payment notes"
+      maxLength={500}
       disabled={loading}
       value={editing.notes || ''}
       onChange={(e) => setEditing({ ...editing, notes: e.target.value })}
@@ -213,7 +214,7 @@ function RechargesTable({ recharges, roommates, month, onSave, onDelete, loading
               />
             </FormField>
             <FormField label="Notes (optional)">
-              <Input name="notes" value={newRecharge.notes} onChange={updateNew} />
+              <Input name="notes" maxLength={500} value={newRecharge.notes} onChange={updateNew} />
             </FormField>
             <Button type="submit" className="self-end">
               Add payment

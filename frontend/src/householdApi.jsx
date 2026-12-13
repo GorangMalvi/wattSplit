@@ -52,6 +52,14 @@ function createHouseholdApi(householdId, userId) {
   const deleteHousehold = (confirmName) =>
     api.delete('/household', { params: { confirm_name: confirmName } });
 
+  // Owner: everyone who has joined (emails masked), take one out, or replace the join code.
+  const getMembers = () => api.get('/household/members').then((res) => res.data);
+  const removeMember = (userId) => api.delete(`/household/members/${encodeURIComponent(userId)}`);
+  const newJoinCode = () => api.post('/household/join-code').then((res) => res.data.invite_code);
+
+  // A member leaves the active household (the owner hands it over or deletes it instead).
+  const leaveHousehold = () => api.delete('/household/membership');
+
   const updateMonth = (month, payload) =>
     api.put(`/months/${month}`, payload).then((res) => res.data);
 
@@ -185,6 +193,10 @@ function createHouseholdApi(householdId, userId) {
     createMonth,
     deleteMonth,
     deleteHousehold,
+    getMembers,
+    removeMember,
+    newJoinCode,
+    leaveHousehold,
     updateMonth,
     getRoommates,
     createRoommate,

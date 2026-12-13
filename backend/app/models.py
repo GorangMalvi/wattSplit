@@ -4,17 +4,37 @@ Pydantic request/response models for the electricity bill splitter backend.
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import List, Literal, Optional
+from typing import Annotated, List, Literal, Optional
 from uuid import UUID
 
 from pydantic import BaseModel, Field, model_validator
 
 
 # ---------------------------------------------------------------------------
+# Limits on what the app accepts. Only request models use these: the response
+# models still read back older rows that were saved before the limits existed.
+# Infinity and NaN are refused everywhere: one stored infinite number breaks
+# every page of the flat and sends settle up into an endless loop.
+# ---------------------------------------------------------------------------
+NAME_MAX = 80
+NOTES_MAX = 500
+MAX_READING = 1e9  # a meter shows at most 9 digits
+MAX_MONEY = 1e7  # ₹1 crore: far above any flat's electricity
+SubReading = Annotated[float, Field(ge=0, le=MAX_READING, allow_inf_nan=False)]
+MainReading = Annotated[float, Field(ge=-MAX_READING, le=MAX_READING, allow_inf_nan=False)]
+Money = Annotated[float, Field(ge=0, le=MAX_MONEY, allow_inf_nan=False)]
+Payment = Annotated[float, Field(gt=0, le=MAX_MONEY, allow_inf_nan=False)]
+Balance = Annotated[float, Field(ge=-MAX_MONEY, le=MAX_MONEY, allow_inf_nan=False)]
+Name = Annotated[str, Field(min_length=1, max_length=NAME_MAX)]
+Notes = Annotated[str, Field(max_length=NOTES_MAX)]
+MonthText = Annotated[str, Field(max_length=7, description="YYYY-MM, or empty")]
+
+
+# ---------------------------------------------------------------------------
 # Households
 # ---------------------------------------------------------------------------
 class HouseholdCreate(BaseModel):
-    name: str = Field(..., min_length=1, max_length=80, description="Flat / household name")
+    name: str = Field(..., min_length=1, max_length=NAME_MAX, description="Flat / household name")
 
 
 class HouseholdJoin(BaseModel):
@@ -42,6 +62,20 @@ class AccountHousehold(BaseModel):
 class AccountOut(BaseModel):
     email: Optional[str]
     households: List[AccountHousehold]
+
+
+class MemberOut(BaseModel):
+    """A login in the household, for the owner's members list."""
+    user_id: str
+    role: str
+    email: Optional[str] = None  # masked
+    roommate_id: Optional[int] = None
+    roommate: Optional[str] = None
+    joined_at: datetime
+
+
+class JoinCodeOut(BaseModel):
+    invite_code: str
 
 
 class OwnerChange(BaseModel):
@@ -89,7 +123,9 @@ class RoommateBase(BaseModel):
 
 
 class RoommateCreate(RoommateBase):
-    pass
+    name: Name = Field(..., description="Display name of the roommate")
+    join_date: Optional[MonthText] = None
+    leave_date: Optional[MonthText] = None
 
 
 class RoommateOut(RoommateBase):
@@ -121,14 +157,25 @@ class MeterBalances(BaseModel):
 
 class MonthCreate(MonthBase, MeterBalances):
     """A blank opening balance is carried over from the previous month's closing balance."""
+    main_start_reading: Optional[MainReading] = None
+    main_end_reading: Optional[MainReading] = None
+    monthly_bill: Money
+    dg_bill: Money = 0.0
+    notes: Optional[Notes] = None
+    meter_opening_balance: Optional[Balance] = None
+    meter_recharge: Optional[Money] = None
+    meter_closing_balance: Optional[Balance] = None
 
 
-class MonthUpdate(MeterBalances):
-    main_start_reading: Optional[float] = None
-    main_end_reading: Optional[float] = None
-    monthly_bill: Optional[float] = Field(None, ge=0)
-    dg_bill: Optional[float] = Field(None, ge=0)
-    notes: Optional[str] = None
+class MonthUpdate(BaseModel):
+    main_start_reading: Optional[MainReading] = None
+    main_end_reading: Optional[MainReading] = None
+    monthly_bill: Optional[Money] = None
+    dg_bill: Optional[Money] = None
+    notes: Optional[Notes] = None
+    meter_opening_balance: Optional[Balance] = None
+    meter_recharge: Optional[Money] = None
+    meter_closing_balance: Optional[Balance] = None
 
 
 class MonthOut(MonthBase, MeterBalances):
@@ -183,9 +230,9 @@ class PreviousReading(BaseModel):
 
 class ReadingUpdate(BaseModel):
     """Send any of the readings; a field sent as null is cleared."""
-    current_reading: Optional[float] = Field(None, ge=0)
-    start_reading: Optional[float] = Field(None, ge=0)
-    old_meter_final: Optional[float] = Field(None, ge=0, allow_inf_nan=False)
+    current_reading: Optional[SubReading] = None
+    start_reading: Optional[SubReading] = None
+    old_meter_final: Optional[SubReading] = None
     new_meter: bool = Field(False, description="Confirms a start_reading of 0: the meter is brand new")
 
     @model_validator(mode="after")
@@ -211,6 +258,8 @@ class RechargeBase(BaseModel):
 
 
 class RechargeCreate(RechargeBase):
+    amount: Payment
+    notes: Optional[Notes] = None
     month: Optional[str] = Field(None, pattern=r"^\d{4}-\d{2}$", description="Optional month tag")
 
 
@@ -218,8 +267,8 @@ class RechargeUpdate(BaseModel):
     model_config = {"populate_by_name": True}
     recharge_date: Optional[date] = Field(None, alias="date")
     roommate_id: Optional[int] = Field(None, ge=1)
-    amount: Optional[float] = Field(None, gt=0)
-    notes: Optional[str] = None
+    amount: Optional[Payment] = None
+    notes: Optional[Notes] = None
     meter: Optional[Meter] = None
 
 
@@ -329,7 +378,7 @@ class VoicePaymentDraft(BaseModel):
 class LinkRoommate(BaseModel):
     """Either pick an existing roommate or add a new one with this name."""
     roommate_id: Optional[int] = Field(None, ge=1)
-    name: Optional[str] = Field(None, min_length=1, max_length=80)
+    name: Optional[Name] = None
 
     @model_validator(mode="after")
     def exactly_one(self) -> "LinkRoommate":
@@ -399,7 +448,7 @@ class Dashboard(BaseModel):
 class SettlementCreate(BaseModel):
     from_roommate_id: int
     to_roommate_id: int
-    amount: float = Field(..., ge=0.01, allow_inf_nan=False)
+    amount: float = Field(..., ge=0.01, le=MAX_MONEY, allow_inf_nan=False)
     settlement_date: Optional[date] = Field(None, alias="date")
     notes: Optional[str] = Field("", max_length=200)
 

@@ -21,7 +21,9 @@ than importing wrong numbers.
 """
 from __future__ import annotations
 
+import math
 import re
+import zipfile
 from datetime import date, datetime
 from io import BytesIO
 from typing import Any, Dict, List, Optional
@@ -34,6 +36,13 @@ class ReportError(ValueError):
 
 
 MONTH_RE = re.compile(r"^\d{4}-\d{2}$")
+
+# A real report is a few KB and a few dozen rows. These stop a small upload that
+# unpacks to something huge (a zip bomb) or has endless rows from tying up the server.
+MAX_UNPACKED_BYTES = 5 * 1024 * 1024
+MAX_ROWS = 2000
+HEADER_WITHIN_ROWS = 100  # the "S.No" header is near the top of a real report
+MAX_VALUE = 1e9  # same bound as readings in models.py
 
 
 def _month_label(value: Any) -> Optional[str]:
@@ -49,6 +58,8 @@ def _numbers(row: tuple) -> Optional[List[float]]:
     values = [v for v in row if v is not None and not (isinstance(v, str) and not v.strip())]
     if not values or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in values):
         return None
+    if not all(math.isfinite(v) and abs(v) <= MAX_VALUE for v in values):
+        raise ReportError("The report has a number that is too large")
     return [float(v) for v in values]
 
 
@@ -60,16 +71,34 @@ def _previous_month(month: str) -> str:
 def parse(content: bytes) -> List[Dict[str, Any]]:
     """Months in the report, oldest first. Raises ReportError."""
     try:
-        wb = openpyxl.load_workbook(BytesIO(content), data_only=True)
+        with zipfile.ZipFile(BytesIO(content)) as archive:
+            unpacked = sum(info.file_size for info in archive.infolist())
     except Exception:
         raise ReportError("This isn't an Excel (.xlsx) file")
-    ws = wb.worksheets[0]
+    if unpacked > MAX_UNPACKED_BYTES:
+        raise ReportError("This file is too large to be a consumption report")
+    try:
+        wb = openpyxl.load_workbook(BytesIO(content), data_only=True, read_only=True)
+        ws = wb.worksheets[0]
+    except Exception:
+        raise ReportError("This isn't an Excel (.xlsx) file")
+    try:
+        return _parse_sheet(ws)
+    finally:
+        wb.close()
+
+
+def _parse_sheet(ws: Any) -> List[Dict[str, Any]]:
 
     number_rows: List[List[float]] = []
     labels: List[str] = []
     seen_header = False
-    for row in ws.iter_rows(values_only=True):
+    for row_number, row in enumerate(ws.iter_rows(values_only=True)):
+        if row_number >= MAX_ROWS:
+            raise ReportError("The report has too many rows")
         cells = [c for c in row if c is not None]
+        if not seen_header and row_number >= HEADER_WITHIN_ROWS:
+            break  # not a consumption report: stop reading early
         if not seen_header:
             seen_header = any(isinstance(c, str) and c.strip().lower().startswith("s.no") for c in cells)
             continue

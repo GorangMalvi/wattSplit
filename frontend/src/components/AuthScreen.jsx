@@ -13,10 +13,6 @@ function AuthScreen({ invite = null }) {
   const [step, setStep] = useState('email');
   const [email, setEmail] = useState('');
 
-  // The invite is looked up after the screen appears: fill in its email then.
-  useEffect(() => {
-    if (invite?.email) setEmail((current) => current || invite.email);
-  }, [invite]);
   const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -132,7 +128,7 @@ function AuthScreen({ invite = null }) {
           <div className="-mt-2 mb-5 rounded-lg border border-primary/15 bg-accent px-3 py-2 text-sm text-primary">
             You're invited to join <span className="font-semibold">{invite.household}</span> as{' '}
             <span className="font-semibold">{invite.roommate}</span>. Sign in with{' '}
-            <span className="font-medium">{invite.email}</span> to accept.
+            the email it was sent to (<span className="font-medium">{invite.email}</span>) to accept.
           </div>
         )}
 
