@@ -33,8 +33,28 @@ function useScrolled() {
   return scrolled;
 }
 
-function InviteMembers({ code }) {
+function InviteMembers({ code, isOwner, onCodeChanged }) {
+  const { newJoinCode } = useHouseholdApi();
   const [feedback, setFeedback] = useState('');
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const newCodeButton = useRef(null);
+
+  const replace = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      onCodeChanged(await newJoinCode());
+      setFeedback('New invite code ready. The old one no longer works.');
+      setConfirm(false);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const copy = async () => {
     try {
@@ -52,8 +72,26 @@ function InviteMembers({ code }) {
       <div className={styles.inviteActions}>
         <code className={styles.inviteCode}>{code}</code>
         <Button variant="secondary" onClick={copy}>Copy invite code</Button>
+        {isOwner && (
+          <Button ref={newCodeButton} variant="outline" onClick={() => { setError(null); setConfirm(true); }}>
+            New code
+          </Button>
+        )}
       </div>
       <Typography as="p" tone="muted" role="status">{feedback}</Typography>
+      <ConfirmDialog
+        open={confirm}
+        onOpenChange={setConfirm}
+        title="Replace the invite code?"
+        confirmLabel="Replace code"
+        pendingLabel="Replacing…"
+        pending={busy}
+        error={error}
+        onConfirm={replace}
+        returnFocus={() => newCodeButton.current?.focus()}
+      >
+        The current code stops working, so nobody else can join with it. People who already joined stay.
+      </ConfirmDialog>
     </Card>
   );
 }
@@ -112,6 +150,131 @@ function AccountRoommate({ roommate, isOwner, onUnlinked }) {
   );
 }
 
+function MemberList({ household }) {
+  const { getMembers, removeMember } = useHouseholdApi();
+  const [members, setMembers] = useState(null);
+  const [loadError, setLoadError] = useState(null);
+  const [removing, setRemoving] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const heading = useRef(null);
+
+  useEffect(() => {
+    let active = true;
+    getMembers()
+      .then((rows) => { if (active) setMembers(rows); })
+      .catch((err) => { if (active) setLoadError(err.message); });
+    return () => { active = false; };
+  }, [household.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const remove = async () => {
+    if (busy || !removing) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await removeMember(removing.user_id);
+      setMembers((current) => current.filter((m) => m.user_id !== removing.user_id));
+      setRemoving(null);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card className={styles.stackedCard}>
+      <Typography as="h2" variant="section-heading" ref={heading} tabIndex={-1}>Members</Typography>
+      <Typography as="p" tone="muted">
+        Everyone who has joined {household.name}. Removing someone keeps their roommate and its history.
+      </Typography>
+      {loadError && <ErrorAlert message={loadError} />}
+      {members === null && !loadError && <Typography as="p" tone="muted">Loading members…</Typography>}
+      {members && (
+        <ul className={styles.memberList}>
+          {members.map((m) => (
+            <li key={m.user_id} className={styles.memberRow}>
+              <div className={styles.memberText}>
+                <span className={styles.memberName}>{m.roommate ?? 'No roommate linked'}</span>
+                <span className={styles.memberMeta}>
+                  {m.email ?? 'Unknown email'}{m.role === 'owner' ? ' · Owner' : ''}
+                </span>
+              </div>
+              {m.role !== 'owner' && (
+                <Button variant="outline" size="sm" onClick={() => { setError(null); setRemoving(m); }}>
+                  Remove
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <ConfirmDialog
+        open={removing !== null}
+        onOpenChange={(open) => { if (!open) setRemoving(null); }}
+        title="Remove member?"
+        confirmLabel="Remove"
+        pendingLabel="Removing…"
+        pending={busy}
+        error={error}
+        onConfirm={remove}
+        returnFocus={() => heading.current?.focus()}
+      >
+        {removing?.email} loses access to {household.name}.
+        {removing?.roommate && ` ${removing.roommate} stays in the household, unlinked.`}
+        {' '}To keep them out, also make a new invite code.
+      </ConfirmDialog>
+    </Card>
+  );
+}
+
+function LeaveHousehold({ household, onLeft }) {
+  const { leaveHousehold } = useHouseholdApi();
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const leaveButton = useRef(null);
+
+  const leave = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await leaveHousehold();
+      setConfirm(false);
+      onLeft();
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card className={styles.stackedCard}>
+      <Typography as="h2" variant="section-heading">Leave household</Typography>
+      <Typography as="p" tone="muted">
+        Stop being a member of {household.name}. Your roommate and its history stay with the household.
+      </Typography>
+      <Button ref={leaveButton} variant="outline" onClick={() => { setError(null); setConfirm(true); }}>
+        Leave household
+      </Button>
+      <ConfirmDialog
+        open={confirm}
+        onOpenChange={setConfirm}
+        title={`Leave ${household.name}?`}
+        confirmLabel="Leave"
+        pendingLabel="Leaving…"
+        pending={busy}
+        error={error}
+        onConfirm={leave}
+        returnFocus={() => leaveButton.current?.focus()}
+      >
+        You&apos;ll need a new invite to join again.
+      </ConfirmDialog>
+    </Card>
+  );
+}
+
 function HouseholdSettings({ household, onDeleted }) {
   const { deleteHousehold } = useHouseholdApi();
   const [name, setName] = useState('');
@@ -136,6 +299,7 @@ function HouseholdSettings({ household, onDeleted }) {
   return (
     <>
       <Typography as="h1" variant="page-heading">Household settings</Typography>
+      <MemberList household={household} />
       <Card className={styles.deleteCard}>
         <Typography as="h2" variant="section-heading" tone="destructive">Delete household</Typography>
         <Typography as="p" tone="muted" className={styles.deleteDescription}>
@@ -164,8 +328,8 @@ function HouseholdSettings({ household, onDeleted }) {
 
 function HouseholdNavigation({
   household, households, onHouseholdChange, email, onSignOut, onAccountDeleted,
-  onHouseholdDeleted, notice, me, onUnlinked, page, onPageChange, roommatesPage, children,
-  dashboardViews, dashboardView,
+  onHouseholdDeleted, onHouseholdLeft, onJoinCodeChanged, notice, me, onUnlinked, page, onPageChange,
+  roommatesPage, children, dashboardViews, dashboardView,
 }) {
   const isOwner = me?.role === 'owner';
   const destinations = [
@@ -252,12 +416,15 @@ function HouseholdNavigation({
       {page === 'account' && (
         <AccountPage email={email} onBack={back} onDeleted={onAccountDeleted}>
           {me && <AccountRoommate roommate={me.roommate} isOwner={isOwner} onUnlinked={onUnlinked} />}
+          {me && !isOwner && <LeaveHousehold household={household} onLeft={onHouseholdLeft} />}
         </AccountPage>
       )}
       {(page === 'invite' || (page === 'settings' && isOwner)) && (
         <main className={styles.utilityPage}>
           <Button variant="secondary" onClick={back}>← Back</Button>
-          {page === 'invite' ? <InviteMembers code={household.invite_code} /> : (
+          {page === 'invite' ? (
+            <InviteMembers code={household.invite_code} isOwner={isOwner} onCodeChanged={onJoinCodeChanged} />
+          ) : (
             <HouseholdSettings household={household} onDeleted={onHouseholdDeleted} />
           )}
         </main>

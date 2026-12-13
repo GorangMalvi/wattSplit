@@ -3,6 +3,7 @@ Bill-splitting logic per the spec formula.
 """
 from __future__ import annotations
 
+import math
 from calendar import month_name, monthrange
 from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Tuple
 
@@ -517,11 +518,13 @@ def settle_up(balances: List[Dict[str, Any]], meter_balance: float = 0.0,
     ]
 
     transfers = []
-    while True:
+    # Each transfer settles at least one person, so there are fewer transfers than people.
+    # The cap and the finiteness check stop a bad stored number from looping forever.
+    for _ in range(2 * len(owes)):
         debtor = max(owes, key=lambda r: owes[r])
         creditor = min(owes, key=lambda r: owes[r])
         amount = round(min(owes[debtor], -owes[creditor]), 2)
-        if amount < 0.02:
+        if not math.isfinite(amount) or amount < 0.02:
             break  # a paisa is rounding, left over from payments of rounded amounts
         transfers.append({
             "from_roommate_id": debtor, "from_roommate": names[debtor],

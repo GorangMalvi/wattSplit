@@ -8,6 +8,7 @@ Supports both Supabase JWT setups:
 """
 from __future__ import annotations
 
+import logging
 import os
 from functools import lru_cache
 
@@ -16,6 +17,7 @@ from fastapi import Depends, Header, HTTPException, status
 
 
 ASYMMETRIC_ALGS = ["ES256", "RS256"]
+log = logging.getLogger("uvicorn.error")
 
 
 def _supabase_url() -> str:
@@ -57,9 +59,15 @@ def current_claims(authorization: str | None = Header(None)) -> dict:
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not signed in")
     try:
-        return verify_token(authorization[7:].strip())
-    except jwt.PyJWTError as exc:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, f"Invalid session: {exc}")
+        claims = verify_token(authorization[7:].strip())
+    except (jwt.PyJWTError, ValueError, TypeError, KeyError, RecursionError) as exc:
+        # A malformed token can make the JWT library raise more than PyJWTError.
+        # The reason stays in the server log; the caller only learns it was refused.
+        log.info("Rejected access token: %s", type(exc).__name__)
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid session")
+    if not isinstance(claims.get("sub"), str) or not claims["sub"]:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid session")
+    return claims
 
 
 def current_user_id(claims: dict = Depends(current_claims)) -> str:

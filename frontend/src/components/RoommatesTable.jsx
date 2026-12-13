@@ -320,6 +320,7 @@ function RoommatesTable({
               <TableCell>
                 <Input
                   placeholder="Roommate name"
+                  maxLength={80}
                   value={newRoommate.name}
                   disabled={loading}
                   onChange={(e) => setNewRoommate({ ...newRoommate, name: e.target.value })}

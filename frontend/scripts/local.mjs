@@ -107,6 +107,7 @@ const backendEnv = {
   MAILTRAP_API_TOKEN: '', // invite emails: not sent locally (the app shows the link)
   APP_URL: WEB_URL,
   CORS_ORIGINS: [WEB_URL, `http://localhost${portSuffix}`, `http://127.0.0.1${portSuffix}`].join(','),
+  API_DOCS: '1', // /docs on the local backend only
   PYTHONUNBUFFERED: '1',
 };
 

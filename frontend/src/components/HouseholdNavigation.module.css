@@ -154,3 +154,23 @@
 .deleteForm {
   @apply items-end;
 }
+
+.memberList {
+  @apply divide-y divide-border;
+}
+
+.memberRow {
+  @apply flex items-center justify-between gap-3 py-3;
+}
+
+.memberText {
+  @apply flex min-w-0 flex-col;
+}
+
+.memberName {
+  @apply truncate font-medium;
+}
+
+.memberMeta {
+  @apply truncate text-sm text-muted-foreground;
+}
