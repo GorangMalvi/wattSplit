@@ -1,5 +1,32 @@
+.header,
+.dashboard {
+  --header-safe-inset: env(safe-area-inset-top, 0px);
+  --header-padding-top: 0.5rem;
+  --header-padding-bottom: 0.5rem;
+}
+
 .header {
-  @apply border-b border-border bg-card px-4 pb-3 pt-section md:px-6 md:pt-3 lg:px-8;
+  @apply sticky z-40 border-b border-border bg-background px-4 md:px-6 lg:px-8;
+  top: var(--header-safe-inset);
+  padding-block: var(--header-padding-top) var(--header-padding-bottom);
+}
+
+.header::before {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  bottom: 100%;
+  height: var(--header-safe-inset);
+  background: inherit;
+  pointer-events: none;
+}
+
+@screen md {
+  .header,
+  .dashboard {
+    --header-padding-top: 0.75rem;
+    --header-padding-bottom: 0.75rem;
+  }
 }
 
 .headerLayout {
@@ -67,6 +94,12 @@
 
 .dashboard {
   @apply min-h-screen bg-background p-4 md:p-6 lg:p-8;
+}
+
+.dashboard :is(:global(#submit-reading), :global(#add-payment)) {
+  scroll-margin-block-start: calc(
+    var(--header-safe-inset) + var(--header-padding-top) + var(--header-padding-bottom) + var(--control-height) + 1rem
+  );
 }
 
 .stackedCard {
