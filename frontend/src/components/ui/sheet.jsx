@@ -8,7 +8,7 @@ const SheetClose = SheetPrimitive.Close;
 function SheetContent({ className, ...props }) {
   return (
     <SheetPrimitive.Portal>
-      <SheetPrimitive.Overlay className="fixed inset-0 z-50 bg-foreground/60" />
+      <SheetPrimitive.Overlay data-slot="overlay" className="fixed inset-0 z-50 bg-foreground/60" />
       <SheetPrimitive.Content
         data-slot="sheet-content"
         className={cn(

@@ -31,12 +31,13 @@ function MeterReplacement({ name, previous, current, start, oldFinal, typedEnd, 
     return (
       <div className="text-xs text-muted-foreground">
         {replaced && `Meter replaced: old ended ${formatNumber(oldFinal)}, new started ${formatNumber(start)} · `}
-        <Button variant="ghost" size="sm"
+        {/* Rarely needed, so it stays quiet: small grey text rather than a bright link. */}
+        <Button variant="link" size="sm"
           type="button"
           onClick={open}
           disabled={disabled}
           aria-label={replaced ? `Edit ${name} meter replacement` : `${name} meter replaced`}
-          className="px-0 py-1 text-primary underline"
+          className="h-8 min-h-0 px-0 py-0 font-normal text-muted-foreground underline decoration-muted-foreground/40 hover:text-foreground"
         >
           {replaced ? 'Edit' : 'Meter replaced?'}
         </Button>

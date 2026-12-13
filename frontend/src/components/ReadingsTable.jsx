@@ -203,38 +203,57 @@ function ReadingsTable({ rows, onUpdate, loading, canEdit = () => true, mainUnit
     </>
   );
 
-  // Phones: one card per roommate, so the inputs and links aren't cut off by a sideways-scrolling table.
+  // Phones: one compact row per roommate (name and previous reading beside the current-reading box),
+  // so the inputs aren't cut off by a sideways-scrolling table. A start reading to type in gets
+  // the roomier two-column layout.
   if (narrow) {
     return (
       <div className="space-y-3">
-        {rows.map((row) => {
-          const editable = canEdit(row.roommate_id);
-          return (
-            <section
-              key={row.roommate_id}
-              aria-label={`${row.name} readings`}
-              className="rounded-lg border border-border p-3"
-            >
-              <div className="flex items-baseline justify-between gap-3">
-                <h3 className="min-w-0 truncate font-medium text-foreground">{row.name}</h3>
-                <span className="shrink-0 text-sm text-muted-foreground">
-                  <span className="font-semibold tabular-nums text-foreground">{fmt(row.sub_units)}</span> units
-                </span>
-              </div>
-              <div className="mt-3 grid grid-cols-2 gap-3">
-                <div className="flex min-w-0 flex-col gap-1">
-                  <span className="text-xs text-muted-foreground">Previous</span>
-                  {previousView(row, editable, 'start')}
-                </div>
-                <div className="flex min-w-0 flex-col gap-1">
-                  <span className="text-xs text-muted-foreground">Current</span>
-                  {editable ? input(row, 'current_reading', undefined, 'w-full') : readOnlyCurrent(row)}
-                </div>
-              </div>
-              {editable && <div className="mt-2">{replacement(row)}</div>}
-            </section>
-          );
-        })}
+        <div className="divide-y divide-border">
+          {rows.map((row) => {
+            const editable = canEdit(row.roommate_id);
+            const units = (
+              <>
+                <span className="font-semibold tabular-nums text-foreground">{fmt(row.sub_units)}</span> units
+              </>
+            );
+            return (
+              <section key={row.roommate_id} aria-label={`${row.name} readings`} className="py-3 first:pt-0">
+                {row.previous_editable && editable ? (
+                  <>
+                    <div className="flex items-baseline justify-between gap-3">
+                      <h3 className="min-w-0 truncate font-medium text-foreground">{row.name}</h3>
+                      <span className="shrink-0 text-sm text-muted-foreground">{units}</span>
+                    </div>
+                    <div className="mt-2 grid grid-cols-2 gap-3">
+                      <div className="flex min-w-0 flex-col gap-1">
+                        <span className="text-xs text-muted-foreground">Start</span>
+                        {previousView(row, editable, 'start')}
+                      </div>
+                      <div className="flex min-w-0 flex-col gap-1">
+                        <span className="text-xs text-muted-foreground">Current</span>
+                        {input(row, 'current_reading', undefined, 'w-full')}
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex items-center gap-3">
+                    <div className="min-w-0 flex-1">
+                      <h3 className="truncate font-medium text-foreground">{row.name}</h3>
+                      <p className="text-xs text-muted-foreground">
+                        Previous {previousView(row, false, 'start')} · {units}
+                      </p>
+                    </div>
+                    <div className="w-32 shrink-0 text-right">
+                      {editable ? input(row, 'current_reading', 'Current', 'w-full text-right') : readOnlyCurrent(row)}
+                    </div>
+                  </div>
+                )}
+                {editable && replacement(row)}
+              </section>
+            );
+          })}
+        </div>
         {rows.length === 0 && (
           <p className="py-6 text-center text-sm text-muted-foreground">No active roommates for this month.</p>
         )}

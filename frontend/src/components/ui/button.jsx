@@ -4,7 +4,9 @@ import { controlFocus } from './control-styles';
 
 // Adapted from the shadcn/ui New York registry for Tailwind 3.
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-2 rounded-md text-sm font-medium transition-colors '
+  // Shrinks slightly while pressed (not with reduced motion), so taps feel answered.
+  'inline-flex items-center justify-center gap-2 rounded-md text-sm font-medium transition duration-150 '
+    + 'motion-safe:active:scale-[0.97] '
     + 'disabled:cursor-not-allowed disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 '
     + controlFocus,
   {

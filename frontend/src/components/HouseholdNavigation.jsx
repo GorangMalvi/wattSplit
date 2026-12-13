@@ -4,11 +4,34 @@ import {
   SheetTitle, SheetTrigger, Typography,
 } from '@/components/ui';
 import { Select } from '@/components/ui/select';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useHouseholdApi } from '../householdApi';
 import AccountPage from './AccountPage';
 import ErrorAlert from './ErrorAlert';
 import styles from './HouseholdNavigation.module.css';
+import {
+  AccountIcon, CloseIcon, HomeIcon, InviteIcon, PeopleIcon, PersonIcon, SettingsIcon, SignOutIcon,
+} from './icons';
+
+const ICONS = {
+  mine: PersonIcon,
+  household: HomeIcon,
+  roommates: PeopleIcon,
+  invite: InviteIcon,
+  account: AccountIcon,
+  settings: SettingsIcon,
+};
+
+// True once the page has scrolled, so the header can lift off the content with a shadow.
+function useScrolled() {
+  const [scrolled, setScrolled] = useState(() => window.scrollY > 4);
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 4);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+  return scrolled;
+}
 
 function InviteMembers({ code }) {
   const [feedback, setFeedback] = useState('');
@@ -156,10 +179,11 @@ function HouseholdNavigation({
   const activeDestination = onDashboard ? dashboardView : page;
   const pageTitle = destinations.find(([id]) => id === activeDestination)?.[1];
   const back = () => onPageChange('dashboard');
+  const scrolled = useScrolled();
 
   return (
     <>
-      <header className={styles.header}>
+      <header className={styles.header} data-scrolled={scrolled || undefined}>
         <div className={styles.headerLayout}>
           <Sheet>
             <SheetTrigger asChild>
@@ -170,25 +194,34 @@ function HouseholdNavigation({
             <SheetContent>
               <div className={styles.drawerHeader}>
                 <SheetTitle>wattSplit</SheetTitle>
-                <SheetClose asChild><Button variant="ghost" size="sm">Close</Button></SheetClose>
+                <SheetClose asChild>
+                  <Button variant="ghost" size="icon" aria-label="Close navigation"><CloseIcon /></Button>
+                </SheetClose>
               </div>
               <SheetDescription className={styles.drawerEmail}>{email}</SheetDescription>
               <nav aria-label="App navigation" className={styles.drawerLinks}>
-                {destinations.map(([id, label]) => (
-                  <SheetClose key={id} asChild>
-                    <Button
-                      variant={activeDestination === id ? 'secondary' : 'ghost'}
-                      className={styles.drawerLink}
-                      aria-current={activeDestination === id ? 'page' : undefined}
-                      onClick={() => onPageChange(id)}
-                    >
-                      {label}
-                    </Button>
-                  </SheetClose>
-                ))}
+                {destinations.map(([id, label]) => {
+                  const DestinationIcon = ICONS[id];
+                  return (
+                    <SheetClose key={id} asChild>
+                      <Button
+                        variant="ghost"
+                        className={styles.drawerLink}
+                        aria-current={activeDestination === id ? 'page' : undefined}
+                        onClick={() => onPageChange(id)}
+                      >
+                        {DestinationIcon && <DestinationIcon className={styles.drawerIcon} />}
+                        {label}
+                      </Button>
+                    </SheetClose>
+                  );
+                })}
               </nav>
               <SheetClose asChild>
-                <Button variant="outline" className={styles.signOut} onClick={onSignOut}>Sign out</Button>
+                <Button variant="outline" className={styles.signOut} onClick={onSignOut}>
+                  <SignOutIcon />
+                  Sign out
+                </Button>
               </SheetClose>
             </SheetContent>
           </Sheet>

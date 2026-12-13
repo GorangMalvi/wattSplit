@@ -8,7 +8,7 @@ const AlertDialog = AlertDialogPrimitive.Root;
 function AlertDialogContent({ className, ...props }) {
   return (
     <AlertDialogPrimitive.Portal>
-      <AlertDialogPrimitive.Overlay className="fixed inset-0 z-50 bg-foreground/60" />
+      <AlertDialogPrimitive.Overlay data-slot="overlay" className="fixed inset-0 z-50 bg-foreground/60" />
       <AlertDialogPrimitive.Content
         data-slot="alert-dialog-content"
         className={cn(
