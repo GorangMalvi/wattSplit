@@ -7,6 +7,7 @@ which is fine for this purpose.
 """
 from __future__ import annotations
 
+import os
 import threading
 import time
 from typing import Dict, List, Optional
@@ -66,9 +67,15 @@ ALL = [join_attempts, invite_lookups, invite_lookups_total, invite_emails, house
 
 def client_ip(request: Request) -> str:
     """
-    The caller's address. Render's proxy appends the address it saw to
+    The caller's address. Behind Cloudflare (TRUST_CF_CONNECTING_IP=1, only set
+    where the server accepts connections from Cloudflare alone) it is the
+    CF-Connecting-IP header. Otherwise the proxy appends the address it saw to
     X-Forwarded-For, so the last entry is the one a client can't forge.
     """
+    if os.environ.get("TRUST_CF_CONNECTING_IP", "").strip() == "1":
+        cf_ip = request.headers.get("cf-connecting-ip", "").strip()
+        if cf_ip:
+            return cf_ip
     forwarded = request.headers.get("x-forwarded-for", "")
     last: Optional[str] = forwarded.split(",")[-1].strip() if forwarded else None
     return last or (request.client.host if request.client else "unknown")

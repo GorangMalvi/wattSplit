@@ -25,17 +25,16 @@ Split a shared flat's electricity bill fairly from sub-meter readings, common un
    python -m app.init_schema
    ```
    Or paste `backend/app/schema.sql` into the Supabase SQL editor.
-3. Send sign-in codes through Mailtrap. Supabase's built-in email can't use custom templates on the free plan, so Mailtrap is set as the project's SMTP provider:
-   - In Mailtrap, add and verify a sending domain (or use the demo domain for testing), then copy its API token.
-   - Fill `MAILTRAP_API_TOKEN`, `MAIL_FROM_EMAIL`, `MAIL_FROM_NAME` and `SUPABASE_ACCESS_TOKEN` in `.env`.
+3. Send email through SMTP (Oracle Email Delivery). Supabase's built-in email can't use custom templates on the free plan, so the same SMTP account sends the sign-in codes and the app's own emails:
+   - In Oracle Email Delivery, add the email domain with DKIM and SPF, an approved sender (`MAIL_FROM_EMAIL`) and SMTP credentials (see [deploy/README.md](deploy/README.md)).
+   - Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM_EMAIL`, `MAIL_FROM_NAME` and a temporary `SUPABASE_ACCESS_TOKEN` in the environment.
    - Run:
      ```bash
      cd backend
-     python -m app.mailer you@example.com   # test email via the Mailtrap SDK
-     python -m app.setup_auth_email         # Mailtrap SMTP + code templates in Supabase
+     python -m app.mailer you@example.com   # test email over SMTP
+     python -m app.setup_auth_email         # SMTP + code templates in Supabase
      ```
-   - Remove `SUPABASE_ACCESS_TOKEN` from `.env` and revoke it afterwards.
-   - Sent emails show up at https://mailtrap.io/sending/email_logs
+   - Revoke `SUPABASE_ACCESS_TOKEN` afterwards.
 
 `.env` is git-ignored because `DATABASE_URL` contains your database password. Never commit it.
 
@@ -80,17 +79,15 @@ python -m pytest
 ## Android app (APK)
 The React app is wrapped with [Capacitor](https://capacitorjs.com/) (`frontend/android/`). The APK can't use the local `/api` proxy, so it calls a **deployed** backend.
 
-### 1. Deploy the backend (Render, free)
-1. On [render.com](https://render.com), **New → Blueprint**, connect this GitHub repo. It reads `render.yaml`.
-2. Enter the secrets it asks for: `SUPABASE_URL`, `DATABASE_URL` (Session pooler), `MAILTRAP_API_TOKEN`, `MAIL_FROM_EMAIL`, and optionally `SIXTYDB_API_KEY` (voice payments). Leave `SUPABASE_JWT_SECRET` empty for JWT signing keys.
-3. When it's live, check `https://<your-service>.onrender.com/api/health` returns `{"status":"ok"}`.
+### 1. Deploy the backend (Oracle Cloud VM)
+The live backend runs on an Oracle Cloud Always Free VM at `https://api.jugadu.tech`, behind Cloudflare. Setup, deploys and the firewall are described in [deploy/README.md](deploy/README.md). Check `https://api.jugadu.tech/api/health` returns `{"status":"ok"}`.
 
-The free plan sleeps after 15 minutes idle; the first request after that takes up to a minute.
+(`render.yaml` still describes the old Render backend, kept as a fallback. Render's free plan blocks outgoing SMTP, so email doesn't work there.)
 
 ### 2. Build the APK
 Needs JDK 21 and the Android SDK (platform 35) with `JAVA_HOME` and `ANDROID_HOME` set.
 ```bash
-# .env: MOBILE_API_URL=https://<your-service>.onrender.com/api
+# .env: MOBILE_API_URL=https://api.jugadu.tech/api
 cd frontend
 npm install
 npm run apk
@@ -99,7 +96,7 @@ The APK is written to `frontend/android/app/build/outputs/apk/debug/app-debug.ap
 
 ### Google Play build
 ```bash
-# .env: MOBILE_API_URL=https://<your-service>.onrender.com/api
+# .env: MOBILE_API_URL=https://api.jugadu.tech/api
 cd frontend
 npm run aab
 ```
@@ -135,9 +132,9 @@ No push or release needed: the app on the device loads the Vite dev server on th
 
 Invite links and emails to flatmates need a public web address and a verified sending domain.
 
-1. **Web app on Render**: New -> Static Site from this repo (or use `render.yaml`): root `frontend`, build `npm ci && npm run build`, publish `dist`, rewrite `/*` -> `/index.html`, env `VITE_API_URL=https://wattsplit-api.onrender.com/api`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`. Add the custom domain `wattsplit.jugadu.tech` and a DNS `CNAME wattsplit -> <site>.onrender.com`.
-2. **Backend on Render**: set `APP_URL=https://wattsplit.jugadu.tech`, `CORS_ORIGINS=https://wattsplit.jugadu.tech`, `MAIL_FROM_EMAIL=wattsplit@jugadu.tech`.
-3. **Mailtrap**: add `jugadu.tech` as a sending domain and add its DNS records. Keep a single SPF record that includes both mail services, e.g. `v=spf1 include:spf.titan.email include:_spf.smtp.mailtrap.live ~all`.
+1. **Web app on Render**: New -> Static Site from this repo (or use `render.yaml`): root `frontend`, build `npm ci && npm run build`, publish `dist`, rewrite `/*` -> `/index.html`, env `VITE_API_URL=https://api.jugadu.tech/api`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`. Add the custom domain `wattsplit.jugadu.tech` and a DNS `CNAME wattsplit -> <site>.onrender.com`.
+2. **Backend** (Oracle VM, `/opt/wattsplit/backend.env`): `APP_URL=https://wattsplit.jugadu.tech`, `CORS_ORIGINS=https://wattsplit.jugadu.tech`, `MAIL_FROM_EMAIL=wattsplit@jugadu.tech`.
+3. **Oracle Email Delivery**: add `jugadu.tech` as an email domain with its DKIM record. Keep a single SPF record that includes every service sending as the domain: the mailboxes (`spf.titan.email`) plus Oracle's include from the Email Delivery console.
 4. **Supabase sign-in emails**: rerun `python -m app.setup_auth_email` with `APP_URL` and `MAIL_FROM_EMAIL` set (it needs a temporary `SUPABASE_ACCESS_TOKEN`; revoke it afterwards), or set the SMTP sender and Site URL in the Supabase dashboard.
 
 ## Features

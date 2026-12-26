@@ -1,12 +1,12 @@
 """
-Send Supabase Auth emails through Mailtrap SMTP and make them one-time codes.
+Send Supabase Auth emails through our SMTP provider and make them one-time codes.
 
 Supabase's built-in email service can't use custom templates on the free plan,
-so this configures Mailtrap as the project's SMTP provider, then replaces the
+so this sets our SMTP account (Oracle Email Delivery) as the project's SMTP provider, then replaces the
 "Confirm signup" and "Magic Link" templates with a code ({{ .Token }}) email.
 
-Needs SUPABASE_URL, SUPABASE_ACCESS_TOKEN (personal access token),
-MAILTRAP_API_TOKEN, MAIL_FROM_EMAIL and MAIL_FROM_NAME in the environment.
+Needs SUPABASE_URL, SUPABASE_ACCESS_TOKEN (personal access token), SMTP_HOST,
+SMTP_PORT, SMTP_USER, SMTP_PASSWORD, MAIL_FROM_EMAIL and MAIL_FROM_NAME in the environment.
 
 Usage (safe to re-run):
     python -m app.setup_auth_email
@@ -20,9 +20,6 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
 
-MAILTRAP_SMTP_HOST = "live.smtp.mailtrap.io"
-MAILTRAP_SMTP_PORT = "587"
-MAILTRAP_SMTP_USER = "api"
 
 CODE_SUBJECT = "Your wattSplit sign-in code"
 CODE_TEMPLATE = """<h2>Your wattSplit sign-in code</h2>
@@ -66,17 +63,18 @@ def main() -> None:
     allowed = ",".join(dict.fromkeys([app_url, local_url, "http://localhost:5173"]))
 
     # SMTP first: Supabase only allows template edits once a custom provider is set.
+    smtp_host = _required("SMTP_HOST")
     _patch_auth_config(project_ref, access_token, {
-        "smtp_host": MAILTRAP_SMTP_HOST,
-        "smtp_port": MAILTRAP_SMTP_PORT,
-        "smtp_user": MAILTRAP_SMTP_USER,
-        "smtp_pass": _required("MAILTRAP_API_TOKEN"),
+        "smtp_host": smtp_host,
+        "smtp_port": os.environ.get("SMTP_PORT", "587").strip() or "587",
+        "smtp_user": _required("SMTP_USER"),
+        "smtp_pass": _required("SMTP_PASSWORD"),
         "smtp_admin_email": _required("MAIL_FROM_EMAIL"),
         "smtp_sender_name": os.environ.get("MAIL_FROM_NAME", "wattSplit"),
         # Custom SMTP lifts the built-in 2 emails/hour limit.
         "rate_limit_email_sent": 30,
     })
-    print(f"SMTP: Supabase Auth now sends through {MAILTRAP_SMTP_HOST}")
+    print(f"SMTP: Supabase Auth now sends through {smtp_host}")
 
     _patch_auth_config(project_ref, access_token, {
         "mailer_subjects_confirmation": CODE_SUBJECT,

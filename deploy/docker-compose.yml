@@ -1,0 +1,42 @@
+# wattSplit backend on the Oracle Cloud VM (see deploy/README.md).
+# Run from /opt/wattsplit/app/deploy: docker compose up -d --build
+services:
+  backend:
+    build: ../backend
+    restart: unless-stopped
+    env_file: /opt/wattsplit/backend.env   # secrets: on the VM only, never in git
+    environment:
+      PORT: "8000"
+      # The firewall only lets Cloudflare reach this server, so its
+      # CF-Connecting-IP header is the real client address (rate limits).
+      TRUST_CF_CONNECTING_IP: "1"
+    ports:
+      - "127.0.0.1:8000:8000"   # only Caddy, on this machine, can reach it
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=5)"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    # Host networking, so the host firewall (Cloudflare-only on 443) applies.
+    network_mode: host
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - /opt/wattsplit/certs:/etc/caddy/certs:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - backend
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+volumes:
+  caddy_data:
+  caddy_config:
