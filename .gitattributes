@@ -1,0 +1,3 @@
+# Files that run on Linux (the Oracle VM) must keep LF line endings.
+*.sh text eol=lf
+deploy/** text eol=lf
