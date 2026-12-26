@@ -1,4 +1,8 @@
 # Render blueprint for wattSplit (render.com -> New -> Blueprint).
+# The live backend moved to an Oracle Cloud VM at https://api.jugadu.tech
+# (deploy/README.md); wattsplit-api here is a fallback without email, because
+# Render's free plan blocks outgoing SMTP. wattsplit-web isn't synced from this
+# file: change its settings (env, headers) in the Render dashboard too.
 # Secrets are "sync: false": Render asks for them on first deploy and never
 # reads them from this file.
 services:
@@ -21,15 +25,14 @@ services:
         sync: false
       - key: SUPABASE_JWT_SECRET
         sync: false
-      - key: MAILTRAP_API_TOKEN
-        sync: false
       - key: MAIL_FROM_EMAIL
-        value: wattsplit@jugadu.tech   # must be on a domain verified in Mailtrap
+        value: wattsplit@jugadu.tech   # must be an approved sender in Oracle Email Delivery
       - key: MAIL_FROM_NAME
         value: wattSplit
-      # Remind receivers about payments waiting to be confirmed (live server only).
+      # Reminders run on the Oracle VM only: this fallback has no SMTP, and a second
+      # sender would mark reminders as handled without emailing anyone.
       - key: SETTLEMENT_REMINDERS
-        value: "1"
+        value: "0"
       # Voice payments (60db speech-to-text). Leave empty to hide the mic button.
       - key: SIXTYDB_API_KEY
         sync: false
@@ -84,7 +87,7 @@ services:
       - key: NODE_VERSION
         value: "20"
       - key: VITE_API_URL
-        value: https://wattsplit-api.onrender.com/api
+        value: https://api.jugadu.tech/api
       # Public values (they ship in the browser bundle anyway).
       - key: VITE_SUPABASE_URL
         sync: false

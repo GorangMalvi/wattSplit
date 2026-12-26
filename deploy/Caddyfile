@@ -1,0 +1,21 @@
+# HTTPS for api.jugadu.tech. Cloudflare sits in front (proxied, SSL "Full (strict)")
+# and connects here with a Cloudflare Origin Certificate stored in /opt/wattsplit/certs.
+{
+	admin off
+	auto_https disable_redirects
+}
+
+api.jugadu.tech {
+	tls /etc/caddy/certs/origin.pem /etc/caddy/certs/origin.key
+	encode zstd gzip
+	request_body {
+		max_size 3MB
+	}
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+	}
+	reverse_proxy 127.0.0.1:8000
+}

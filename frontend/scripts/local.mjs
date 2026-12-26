@@ -104,7 +104,7 @@ const backendEnv = {
   SUPABASE_SERVICE_ROLE_KEY: sb.SERVICE_ROLE_KEY, // local throwaway key
   DATABASE_URL: sb.DB_URL,
   DEV_LOGIN_EMAILS: '*',
-  MAILTRAP_API_TOKEN: '', // invite emails: not sent locally (the app shows the link)
+  SMTP_HOST: '', // invite emails: not sent locally (the app shows the link)
   APP_URL: WEB_URL,
   CORS_ORIGINS: [WEB_URL, `http://localhost${portSuffix}`, `http://127.0.0.1${portSuffix}`].join(','),
   API_DOCS: '1', // /docs on the local backend only

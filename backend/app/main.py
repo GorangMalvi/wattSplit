@@ -363,7 +363,7 @@ def _send_invite_email(invite: dict) -> Optional[str]:
             invite["email"], f"You're invited to {household} on wattSplit", text, html=body,
             category="Roommate invite",
         )
-    except Exception as exc:  # Mailtrap/SDK errors: the owner can share the link instead
+    except Exception as exc:  # SMTP errors: the owner can share the link instead
         # The service's own message can name accounts or settings, so it stays in the server log.
         log.warning("Invite email failed: %s", type(exc).__name__)
         return "The email service is unavailable right now"
